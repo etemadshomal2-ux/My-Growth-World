@@ -695,7 +695,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
 
     LaunchedEffect(file.absolutePath, pageIndex, pageRestored) {
         if (!pageRestored) return@LaunchedEffect
-        ocrText = withContext(Dispatchers.IO) { ocrTextFile(file, pageIndex + 1).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.take(20000) ?: "" }
+        ocrText = withContext(Dispatchers.IO) { ocrTextFile(file, pageIndex + 1).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.let { normalizeOcrEditableText(it) } ?: "" }
         ocrEditing = false
         ocrMessage = ""
     }
@@ -801,7 +801,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                                     val savedPage = pageIndex + 1
                                     scope.launch {
                                         ocrText = withContext(Dispatchers.IO) {
-                                            ocrTextFile(file, savedPage).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.take(20000) ?: ""
+                                            ocrTextFile(file, savedPage).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.let { normalizeOcrEditableText(it) } ?: ""
                                         }
                                         ocrEditing = false
                                     }
@@ -818,7 +818,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                                 val pageToSave = pageIndex + 1
                                 scope.launch {
                                     ocrSaving = true
-                                    val editedText = ocrText.take(20000)
+                                    val editedText = normalizeOcrEditableText(ocrText)
                                     runCatching {
                                         withContext(Dispatchers.IO) {
                                             val target = ocrTextFile(file, pageToSave)
@@ -842,7 +842,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                     if (ocrEditing) {
                         OutlinedTextField(
                             value = ocrText,
-                            onValueChange = { value -> if (value.length <= 20000) ocrText = value },
+                            onValueChange = { value -> ocrText = normalizeOcrEditableText(value) },
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 5,
                             maxLines = 12,
@@ -868,6 +868,11 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
             }
         }
     }
+}
+
+internal fun normalizeOcrEditableText(value: String, maxChars: Int = 20000): String {
+    require(maxChars >= 0) { "maxChars must not be negative" }
+    return value.replace("\r\n", "\n").replace("\r", "\n").take(maxChars)
 }
 
 private fun ocrTextFile(pdfFile: File, pageNumber: Int): File =
