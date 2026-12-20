@@ -155,6 +155,42 @@ class BasicAppTest {
     }
 
     @Test
+    fun pdfBookmarksRoundTripPersianTitlesAndSortByPage() {
+        val bookmarks = listOf(
+            BookBookmark(8, "مرور فصل دوم"),
+            BookBookmark(2, "آغاز کتاب"),
+            BookBookmark(5, "تمرین‌ها")
+        )
+        assertEquals(
+            listOf(
+                BookBookmark(2, "آغاز کتاب"),
+                BookBookmark(5, "تمرین‌ها"),
+                BookBookmark(8, "مرور فصل دوم")
+            ),
+            parseBookBookmarks(serializeBookBookmarks(bookmarks))
+        )
+    }
+
+    @Test
+    fun pdfBookmarkUpsertReplacesSamePageAndEnforcesLimit() {
+        val initial = listOf(BookBookmark(1, "شروع"), BookBookmark(3, "درس"))
+        assertEquals(
+            listOf(BookBookmark(1, "شروع"), BookBookmark(3, "درس تازه")),
+            upsertBookBookmark(initial, BookBookmark(3, "درس تازه"))
+        )
+        val fifty = (1..50).map { BookBookmark(it, "صفحه $it") }
+        assertEquals(50, upsertBookBookmark(fifty, BookBookmark(51, "بیشتر")).size)
+        assertEquals("عنوان اصلاح‌شده", upsertBookBookmark(fifty, BookBookmark(10, "عنوان اصلاح‌شده")).first { it.page == 10 }.title)
+    }
+
+    @Test
+    fun pdfBookmarkParserRejectsMalformedAndOverlongEntries() {
+        assertTrue(parseBookBookmarks("0|YWJj").isEmpty())
+        assertTrue(parseBookBookmarks("1|*").isEmpty())
+        assertTrue(parseBookBookmarks(serializeBookBookmarks(listOf(BookBookmark(1, "x".repeat(61))))).isEmpty())
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
