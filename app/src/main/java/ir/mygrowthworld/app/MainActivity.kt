@@ -2456,7 +2456,7 @@ private fun LearningReportCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("روزهای فعال", fontSize = 10.sp, color = Color.Gray)
-                    Text("\${report.activeDays} از \${periodDays} روز", fontSize = 15.sp, color = Forest, fontWeight = FontWeight.Bold)
+                    Text("${report.activeDays} از ${periodDays} روز", fontSize = 15.sp, color = Forest, fontWeight = FontWeight.Bold)
                 }
             }
             Divider(color = Color(0xFFEDEFEA))
@@ -2467,18 +2467,18 @@ private fun LearningReportCard(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("درستی پاسخ‌ها", fontSize = 10.sp, color = Color.Gray)
-                    Text(if (report.practiceAttempts == 0) "بدون تمرین" else "\${accuracy}٪", fontSize = 15.sp, color = Ink, fontWeight = FontWeight.Bold)
+                    Text(if (report.practiceAttempts == 0) "بدون تمرین" else "${accuracy}٪", fontSize = 15.sp, color = Ink, fontWeight = FontWeight.Bold)
                 }
             }
             Text("زمان هر روز", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
             report.days.asReversed().forEach { day ->
                 val progress = (day.studySeconds.toFloat() / maxStudySeconds.toFloat()).coerceIn(0f, 1f)
                 val weekday = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")[(day.date.dayOfWeek.value + 1) % 7]
-                val dayLabel = if (day.date == today) "امروز" else "\${weekday} \${day.date.dayOfMonth}"
+                val dayLabel = if (day.date == today) "امروز" else "${weekday} ${day.date.dayOfMonth}"
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(dayLabel, fontSize = 10.sp, color = Ink)
-                        Text("\${formatStudyDuration(day.studySeconds)} · \${day.practiceAttempts} پاسخ", fontSize = 10.sp, color = Forest)
+                        Text("${formatStudyDuration(day.studySeconds)} · ${day.practiceAttempts} پاسخ", fontSize = 10.sp, color = Forest)
                     }
                     LinearProgressIndicator(
                         progress = { progress },
@@ -2498,7 +2498,7 @@ private fun LearningReportCard(
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(lesson.lessonTitle, fontSize = 11.sp, color = Ink)
-                            Text("\${lesson.correctAnswers} از \${lesson.attempts} · \${lessonAccuracy}٪", fontSize = 10.sp, color = Forest)
+                            Text("${lesson.correctAnswers} از ${lesson.attempts} · ${lessonAccuracy}٪", fontSize = 10.sp, color = Forest)
                         }
                         LinearProgressIndicator(
                             progress = { lessonAccuracy / 100f },
