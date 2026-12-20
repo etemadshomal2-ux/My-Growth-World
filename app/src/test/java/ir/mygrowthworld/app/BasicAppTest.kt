@@ -467,8 +467,8 @@ class BasicAppTest {
         )
         assertEquals(
             listOf(
-                MistakeLessonSummary("علوم تجربی", 1, 5),
                 MistakeLessonSummary("ریاضی", 2, 5),
+                MistakeLessonSummary("علوم تجربی", 1, 5),
                 MistakeLessonSummary("فارسی", 1, 1)
             ),
             summarizeMistakesByLesson(mistakes)
