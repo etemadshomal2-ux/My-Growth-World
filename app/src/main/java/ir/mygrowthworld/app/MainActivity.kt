@@ -2651,7 +2651,7 @@ private fun ParentLearningControls(
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
         Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("کنترل مطالعه کودک", fontWeight = FontWeight.Bold, color = Ink)
-            Text("سقف روزانه زمان حضور در تمرین و مطالعه PDF", fontSize = 12.sp, color = Ink)
+            Text("سقف روزانه زمان تعامل در تمرین و مطالعه PDF", fontSize = 12.sp, color = Ink)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2668,7 +2668,7 @@ private fun ParentLearningControls(
                 if (dailyStudyLimitMinutes == 0) {
                     "محدودیت روزانه خاموش است؛ زمان حضور همچنان ثبت می‌شود."
                 } else {
-                    "امروز ${formatStudyDuration(todayStudySeconds)} از $dailyStudyLimitMinutes دقیقه استفاده شده است."
+                    "امروز ${formatStudyDuration(todayStudySeconds)} از سقف ${dailyStudyLimitMinutes} دقیقه تعامل ثبت شده است."
                 },
                 fontSize = 10.sp,
                 color = Forest
@@ -2773,7 +2773,7 @@ private fun DataManagementPage(
                     Text("آمار و پیشرفت آموزشی", fontWeight = FontWeight.Bold, color = Ink)
                     Text("کل پاسخ‌های ثبت‌شده: $practiceCount", fontSize = 11.sp, color = Ink)
                     Text("سؤال‌های نیازمند مرور: $mistakeCount", fontSize = 11.sp, color = Ink)
-                    Text("زمان ثبت‌شده امروز: ${formatStudyDuration(todayStudySeconds)}", fontSize = 11.sp, color = Ink)
+                    Text("زمان تعامل ثبت‌شده امروز: ${formatStudyDuration(todayStudySeconds)}", fontSize = 11.sp, color = Ink)
                     Text("این عملیات آمار تمرین، گزارش‌های روزانه/ماهانه و دفتر مرور را پاک می‌کند؛ رمز والدین، تنظیمات صدا، سقف مطالعه، برنامه هفتگی و PDFها باقی می‌مانند.", fontSize = 10.sp, color = Color.Gray)
                     Button(
                         onClick = { confirmation = "learning" },
@@ -2939,7 +2939,7 @@ private fun LearningReportCard(
                 }
             }
             Text(
-                "زمان فقط در صفحه تمرین و مطالعه PDF، هنگام فعال‌بودن برنامه ثبت می‌شود. درصدها مربوط به سؤال‌های تألیفی فعلی هستند و نشانه قطعی تسلط درسی نیستند.",
+                "زمان فقط در صفحه تمرین و PDF و تا دو دقیقه پس از آخرین لمس/حرکت ثبت می‌شود؛ مطالعه طولانی بدون لمس ممکن است کمتر محاسبه شود. این عدد معیار قطعی توجه یا یادگیری نیست.",
                 fontSize = 10.sp,
                 color = Color.Gray
             )
