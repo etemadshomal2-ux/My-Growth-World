@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,6 +60,7 @@ private val FAILURES = intPreferencesKey("parent_pin_failures")
 private val LOCK_UNTIL = longPreferencesKey("parent_pin_lock_until")
 private val SCHOOL_MODE = stringPreferencesKey("school_mode")
 private val CUSTOM_TASKS = stringPreferencesKey("custom_tasks")
+private val WEEKLY_PLAN = stringPreferencesKey("weekly_plan")
 private val PRACTICE_COUNT = intPreferencesKey("practice_count")
 private val CORRECT_COUNT = intPreferencesKey("correct_count")
 private const val TASK_PREFIX = "task_"
@@ -78,6 +81,57 @@ class MainActivity : ComponentActivity() {
 internal data class QuizQuestion(val prompt:String,val options:List<String>,val correctIndex:Int,val explanation:String)
 internal fun calculateAccuracyPercent(correct:Int,total:Int):Int = if(total<=0) 0 else ((correct.coerceIn(0,total).toFloat()/total)*100).toInt()
 internal fun calculateQuizScore(questions:List<QuizQuestion>,selectedAnswers:List<Int>):Int = questions.indices.count { i -> selectedAnswers.getOrNull(i)==questions[i].correctIndex }
+internal data class WeeklyPlanItem(val day: Int, val time: String, val title: String)
+
+private const val MAX_WEEKLY_PLAN_ITEMS = 50
+private const val MAX_WEEKLY_ITEMS_PER_DAY = 10
+
+internal fun normalizeWeeklyPlanDigits(value: String): String = value.map { character ->
+    when (character) {
+        in '۰'..'۹' -> ('0'.code + character.code - '۰'.code).toChar()
+        in '٠'..'٩' -> ('0'.code + character.code - '٠'.code).toChar()
+        else -> character
+    }
+}.joinToString("")
+
+internal fun normalizeWeeklyPlanTime(value: String): String {
+    val digits = normalizeWeeklyPlanDigits(value).filter { it.isDigit() }.take(4)
+    return if (digits.length == 4) digits.substring(0, 2) + ":" + digits.substring(2) else normalizeWeeklyPlanDigits(value).trim()
+}
+
+internal fun isValidWeeklyPlanTime(value: String): Boolean {
+    val normalized = normalizeWeeklyPlanTime(value)
+    if (normalized.length != 5 || normalized[2] != ':') return false
+    val hour = normalized.substring(0, 2).toIntOrNull() ?: return false
+    val minute = normalized.substring(3, 5).toIntOrNull() ?: return false
+    return hour in 0..23 && minute in 0..59
+}
+
+internal fun parseWeeklyPlan(serialized: String): List<WeeklyPlanItem> =
+    serialized.lineSequence().take(MAX_WEEKLY_PLAN_ITEMS).mapNotNull { line ->
+        val parts = line.split('|', limit = 3)
+        if (parts.size != 3) return@mapNotNull null
+        val day = parts[0].toIntOrNull() ?: return@mapNotNull null
+        val time = normalizeWeeklyPlanTime(parts[1])
+        if (day !in 0..6 || !isValidWeeklyPlanTime(time)) return@mapNotNull null
+        val title = runCatching {
+            String(Base64.getUrlDecoder().decode(parts[2]), Charsets.UTF_8).trim()
+        }.getOrNull() ?: return@mapNotNull null
+        if (title.isBlank() || title.length > 60) return@mapNotNull null
+        WeeklyPlanItem(day, time, title)
+    }.distinct().sortedWith(compareBy<WeeklyPlanItem> { it.day }.thenBy { it.time }.thenBy { it.title })
+
+internal fun serializeWeeklyPlan(items: List<WeeklyPlanItem>): String =
+    items.asSequence()
+        .map { it.copy(time = normalizeWeeklyPlanTime(it.time), title = it.title.trim()) }
+        .filter { it.day in 0..6 && isValidWeeklyPlanTime(it.time) && it.title.isNotBlank() && it.title.length <= 60 }
+        .distinct()
+        .take(MAX_WEEKLY_PLAN_ITEMS)
+        .joinToString("\n") { item ->
+            val encodedTitle = Base64.getUrlEncoder().withoutPadding().encodeToString(item.title.toByteArray(Charsets.UTF_8))
+            item.day.toString() + "|" + item.time + "|" + encodedTitle
+        }
+
 private data class Lesson(val title:String,val description:String,val icon:String,val questions:List<QuizQuestion>)
 private fun q(prompt:String,choices:String,correct:Int,explanation:String)=QuizQuestion(prompt,choices.split("|"),correct,explanation)
 private fun lesson(title:String,description:String,icon:String,vararg questions:QuizQuestion)=Lesson(title,description,icon,questions.toList())
@@ -126,6 +180,7 @@ private val lessons=listOf(
  )
 )
 private val tasks = listOf("صبحانه و آماده شدن", "مرور کوتاه درس‌ها", "مدرسه یا کلاس آنلاین", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی وسایل فردا و خواب به‌موقع")
+private val weekDayNames = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")
 
 @Composable
 private fun GrowthApp(context: Context) {
@@ -160,6 +215,10 @@ private fun GrowthApp(context: Context) {
         lockTick++
     }
     val today = java.time.LocalDate.now().toString()
+    val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }
+    val scheduleTasks = tasks + customTasks
+    val weeklyPlan = remember(prefs[WEEKLY_PLAN]) { parseWeeklyPlan(prefs[WEEKLY_PLAN] ?: "") }
+    val todayWeekday = (java.time.LocalDate.now().dayOfWeek.value + 1) % 7
     val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
     val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
@@ -224,7 +283,7 @@ private fun GrowthApp(context: Context) {
                     }
                 }
                 when (page) {
-                    "خانه" -> HomePage(done.size) { lesson = it; page = "تمرین" }
+                    "خانه" -> HomePage(done.size, scheduleTasks.size) { lesson = it; page = "تمرین" }
                     "درس‌ها" -> LessonsPage { lesson = it; page = "تمرین" }
                     "کتابخانه" -> BookLibraryPage(
                         books = books,
@@ -252,7 +311,9 @@ private fun GrowthApp(context: Context) {
                     "برنامه" -> SchedulePage(
                         done = done,
                         mode = mode,
-                        scheduleTasks = tasks + (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() },
+                        scheduleTasks = scheduleTasks,
+                        weeklyPlan = weeklyPlan,
+                        todayWeekday = todayWeekday,
                         onToggle = { task, checked ->
                             scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
                         },
@@ -272,6 +333,32 @@ private fun GrowthApp(context: Context) {
                                     val existing = (it[CUSTOM_TASKS] ?: "").split("\n").map { value -> value.trim() }.filter { value -> value.isNotBlank() && value != removed }
                                     it[CUSTOM_TASKS] = existing.joinToString("\n")
                                     it.remove(booleanPreferencesKey(TASK_PREFIX + today + "_" + removed))
+                                }
+                            }
+                        },
+                        onAddWeeklyItem = { newItem ->
+                            scope.launch {
+                                context.dataStore.edit { preferences ->
+                                    val current = parseWeeklyPlan(preferences[WEEKLY_PLAN] ?: "")
+                                    val dayCount = current.count { it.day == newItem.day }
+                                    if (current.size < MAX_WEEKLY_PLAN_ITEMS &&
+                                        dayCount < MAX_WEEKLY_ITEMS_PER_DAY &&
+                                        newItem !in current &&
+                                        newItem.day in 0..6 &&
+                                        isValidWeeklyPlanTime(newItem.time) &&
+                                        newItem.title.isNotBlank() &&
+                                        newItem.title.length <= 60
+                                    ) {
+                                        preferences[WEEKLY_PLAN] = serializeWeeklyPlan(current + newItem)
+                                    }
+                                }
+                            }
+                        },
+                        onRemoveWeeklyItem = { removed ->
+                            scope.launch {
+                                context.dataStore.edit { preferences ->
+                                    val current = parseWeeklyPlan(preferences[WEEKLY_PLAN] ?: "")
+                                    preferences[WEEKLY_PLAN] = serializeWeeklyPlan(current.filterNot { it == removed })
                                 }
                             }
                         }
@@ -597,7 +684,7 @@ private fun createClozeDrafts(text: String): List<Pair<String, String>> {
 
 
 @Composable
-private fun HomePage(done: Int, onLesson: (Lesson) -> Unit) {
+private fun HomePage(done: Int, total: Int, onLesson: (Lesson) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(26.dp)) {
@@ -612,9 +699,9 @@ private fun HomePage(done: Int, onLesson: (Lesson) -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text("قدم‌های امروز", fontSize = 11.sp, color = Ink)
-                            Text("$done از " + tasks.size + " فعالیت", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Forest)
+                            Text("$done از $total فعالیت", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Forest)
                         }
-                        CircularProgressIndicator(progress = { (done.toFloat() / tasks.size).coerceIn(0f, 1f) }, color = Forest, trackColor = Color(0xFFD4DED7), strokeWidth = 7.dp, modifier = Modifier.size(48.dp))
+                        CircularProgressIndicator(progress = { if (total == 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f) }, color = Forest, trackColor = Color(0xFFD4DED7), strokeWidth = 7.dp, modifier = Modifier.size(48.dp))
                     }
                 }
             }
@@ -709,11 +796,20 @@ private fun SchedulePage(
     done: Set<String>,
     mode: String,
     scheduleTasks: List<String>,
+    weeklyPlan: List<WeeklyPlanItem>,
+    todayWeekday: Int,
     onToggle: (String, Boolean) -> Unit,
     onAddTask: (String) -> Unit,
-    onRemoveTask: (String) -> Unit
+    onRemoveTask: (String) -> Unit,
+    onAddWeeklyItem: (WeeklyPlanItem) -> Unit,
+    onRemoveWeeklyItem: (WeeklyPlanItem) -> Unit
 ) {
     var newTask by remember { mutableStateOf("") }
+    var selectedDay by remember(todayWeekday) { mutableIntStateOf(todayWeekday) }
+    var weeklyTitle by remember { mutableStateOf("") }
+    var weeklyTime by remember { mutableStateOf("16:00") }
+    val selectedDayItems = weeklyPlan.filter { it.day == selectedDay }
+
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(22.dp)) {
@@ -725,20 +821,105 @@ private fun SchedulePage(
             }
         }
         item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("تقویم هفتگی من 📅", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("تکرار هر هفته", fontSize = 10.sp, color = Forest, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("برای هر روز، کلاس، تکلیف، بازی و زمان استراحت را با ساعت مشخص ثبت کن.", fontSize = 11.sp, color = Color.Gray)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        weekDayNames.forEachIndexed { index, dayName ->
+                            FilterChip(
+                                selected = selectedDay == index,
+                                onClick = { selectedDay = index },
+                                label = { Text(dayName, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Text(
+                        if (selectedDay == todayWeekday) "برنامه امروز · " + weekDayNames[selectedDay] else "برنامه " + weekDayNames[selectedDay],
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Forest
+                    )
+                    if (selectedDayItems.isEmpty()) {
+                        Text("برای این روز هنوز برنامه‌ای ثبت نشده است.", fontSize = 11.sp, color = Color.Gray)
+                    } else {
+                        selectedDayItems.forEach { entry ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF4F7F4)), shape = RoundedCornerShape(12.dp)) {
+                                Row(Modifier.fillMaxWidth().padding(start = 11.dp, end = 3.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(entry.time, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Forest)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(entry.title, Modifier.weight(1f), fontSize = 12.sp, color = Ink)
+                                    IconButton(onClick = { onRemoveWeeklyItem(entry) }) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "حذف از برنامه هفتگی", tint = Color(0xFFB05B68))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider(color = Color(0xFFEDEFEA))
+                    Text("افزودن برنامه برای " + weekDayNames[selectedDay], fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    OutlinedTextField(
+                        value = weeklyTitle,
+                        onValueChange = { weeklyTitle = it.take(60) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("عنوان؛ مثلاً کلاس ریاضی یا بازی") }
+                    )
+                    OutlinedTextField(
+                        value = weeklyTime,
+                        onValueChange = { value ->
+                            val digits = normalizeWeeklyPlanDigits(value).filter { it.isDigit() }.take(4)
+                            weeklyTime = if (digits.length == 4) digits.substring(0, 2) + ":" + digits.substring(2) else digits
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("ساعت شروع؛ مانند 16:00") }
+                    )
+                    val normalizedTime = normalizeWeeklyPlanTime(weeklyTime)
+                    val duplicate = selectedDayItems.any { it.time == normalizedTime && it.title == weeklyTitle.trim() }
+                    Button(
+                        onClick = {
+                            onAddWeeklyItem(WeeklyPlanItem(selectedDay, normalizedTime, weeklyTitle.trim()))
+                            weeklyTitle = ""
+                        },
+                        enabled = weeklyTitle.trim().isNotEmpty() &&
+                            isValidWeeklyPlanTime(normalizedTime) &&
+                            weeklyPlan.size < MAX_WEEKLY_PLAN_ITEMS &&
+                            selectedDayItems.size < MAX_WEEKLY_ITEMS_PER_DAY &&
+                            !duplicate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("افزودن به برنامه هفتگی") }
+                    Text("حداکثر ۱۰ برنامه برای هر روز و ۵۰ برنامه در کل هفته؛ ساعت به وقت محلی گوشی است.", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+        }
+        item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("پیشرفت امروز", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("${done.size} از ${scheduleTasks.size}", color = Forest, fontWeight = FontWeight.Bold)
+                        Text(done.size.toString() + " از " + scheduleTasks.size, color = Forest, fontWeight = FontWeight.Bold)
                     }
-                    LinearProgressIndicator(progress = { if (scheduleTasks.isEmpty()) 0f else (done.size.toFloat() / scheduleTasks.size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Forest, trackColor = Color(0xFFE8ECE9))
+                    LinearProgressIndicator(
+                        progress = { if (scheduleTasks.isEmpty()) 0f else (done.size.toFloat() / scheduleTasks.size).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = Forest,
+                        trackColor = Color(0xFFE8ECE9)
+                    )
                 }
             }
         }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("افزودن کار دلخواه", fontWeight = FontWeight.Bold, color = Ink, fontSize = 13.sp)
+                    Text("افزودن کار دلخواه روزانه", fontWeight = FontWeight.Bold, color = Ink, fontSize = 13.sp)
                     OutlinedTextField(
                         value = newTask,
                         onValueChange = { newTask = it.take(60) },
@@ -751,7 +932,7 @@ private fun SchedulePage(
                         enabled = newTask.trim().isNotEmpty() && scheduleTasks.size < 28,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("افزودن به برنامه امروز") }
-                    Text("تا ۲۰ فعالیت دلخواه می‌توانی اضافه کنی.", fontSize = 10.sp, color = Color.Gray)
+                    Text("تا ۲۰ فعالیت دلخواه روزانه می‌توانی اضافه کنی.", fontSize = 10.sp, color = Color.Gray)
                 }
             }
         }
@@ -769,7 +950,7 @@ private fun SchedulePage(
                 }
             }
         }
-        item { Text("فعالیت‌های پیش‌فرض و دلخواه روی همین گوشی ذخیره می‌شوند.", fontSize = 10.sp, color = Color.Gray) }
+        item { Text("فعالیت‌های روزانه و برنامه هفتگی روی همین گوشی ذخیره می‌شوند و برای مشاهده به اینترنت نیاز ندارند.", fontSize = 10.sp, color = Color.Gray) }
     }
 }
 
