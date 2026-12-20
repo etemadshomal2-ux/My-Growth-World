@@ -9,19 +9,20 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
+internal data class OcrPageText(val pageNumber: Int, val text: String)
+
 internal object PersianBookOcr {
     private const val MODEL_NAME = "fas.traineddata"
     private const val MAX_RENDER_WIDTH = 1500
+    private const val MAX_BATCH_PAGES = 5
 
-    fun extractPage(context: Context, pdfFile: File, pageNumber: Int): String {
+    fun extractPages(context: Context, pdfFile: File, firstPage: Int, lastPage: Int): List<OcrPageText> {
         require(pdfFile.isFile) { "فایل PDF پیدا نشد." }
-        require(pageNumber >= 1) { "شماره صفحه معتبر نیست." }
+        require(firstPage >= 1 && lastPage >= firstPage) { "بازه صفحه معتبر نیست." }
+        require(lastPage - firstPage + 1 <= MAX_BATCH_PAGES) { "در هر نوبت حداکثر پنج صفحه پردازش می‌شود تا فشار روی گوشی کم بماند." }
 
         val tessRoot = File(context.filesDir, "tesseract")
-        val tessData = File(tessRoot, "tessdata")
-        val model = File(tessData, MODEL_NAME)
-        installModel(context, model)
-
+        installModel(context, File(tessRoot, "tessdata/$MODEL_NAME"))
         val api = TessBaseAPI()
         try {
             if (!api.init(tessRoot.absolutePath, "fas")) {
@@ -29,19 +30,22 @@ internal object PersianBookOcr {
             }
             return ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
                 PdfRenderer(descriptor).use { renderer ->
-                    if (pageNumber > renderer.pageCount) {
-                        throw IOException("شماره صفحه از تعداد صفحه‌های کتاب بیشتر است.")
+                    if (lastPage > renderer.pageCount) {
+                        throw IOException("شماره صفحه پایانی از تعداد صفحه‌های کتاب بیشتر است.")
                     }
-                    renderer.openPage(pageNumber - 1).use { page ->
-                        val width = minOf(MAX_RENDER_WIDTH, (page.width * 2).coerceAtLeast(1))
-                        val height = ((width.toDouble() * page.height) / page.width).toInt().coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        try {
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            api.setImage(bitmap)
-                            normalizePersian(api.uTF8Text ?: "")
-                        } finally {
-                            bitmap.recycle()
+                    (firstPage..lastPage).map { number ->
+                        renderer.openPage(number - 1).use { page ->
+                            val width = minOf(MAX_RENDER_WIDTH, (page.width * 2).coerceAtLeast(1))
+                            val height = ((width.toDouble() * page.height) / page.width).toInt().coerceAtLeast(1)
+                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            try {
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                api.setImage(bitmap)
+                                OcrPageText(number, normalizePersian(api.getUTF8Text() ?: ""))
+                            } finally {
+                                bitmap.recycle()
+                                api.clear()
+                            }
                         }
                     }
                 }
@@ -62,15 +66,9 @@ internal object PersianBookOcr {
                     output.fd.sync()
                 }
             }
-            if (temporary.length() <= 300_000L) {
-                throw IOException("مدل OCR فارسی ناقص است.")
-            }
-            if (destination.exists() && !destination.delete()) {
-                throw IOException("به‌روزرسانی مدل OCR ممکن نیست.")
-            }
-            if (!temporary.renameTo(destination)) {
-                throw IOException("ذخیره مدل OCR انجام نشد.")
-            }
+            if (temporary.length() <= 300_000L) throw IOException("مدل OCR فارسی ناقص است.")
+            if (destination.exists() && !destination.delete()) throw IOException("به‌روزرسانی مدل OCR ممکن نیست.")
+            if (!temporary.renameTo(destination)) throw IOException("ذخیره مدل OCR انجام نشد.")
         } finally {
             temporary.delete()
         }
