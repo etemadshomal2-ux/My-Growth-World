@@ -111,7 +111,7 @@ internal fun decodeBackupSettings(bytes: ByteArray): List<BackupSetting> {
             }
             val values = List(valueCount) { readBackupString(input) }
             when (type) {
-                "b" -> if (values.singleOrNull() !in listOf("true", "false")) throw IOException("مقدار منطقی نامعتبر است.")
+                "b" -> if (values.singleOrNull() != "true" && values.singleOrNull() != "false") throw IOException("مقدار منطقی نامعتبر است.")
                 "i" -> if (values.singleOrNull()?.toIntOrNull() == null) throw IOException("عدد صحیح نامعتبر است.")
                 "l" -> if (values.singleOrNull()?.toLongOrNull() == null) throw IOException("عدد طولانی نامعتبر است.")
                 "f" -> if (values.singleOrNull()?.toFloatOrNull()?.isFinite() != true) throw IOException("عدد اعشاری نامعتبر است.")
@@ -127,7 +127,7 @@ internal fun decodeBackupSettings(bytes: ByteArray): List<BackupSetting> {
 private fun validateBackupSettingValues(setting: BackupSetting) {
     val value = setting.values.singleOrNull()
     when (setting.type) {
-        "b" -> if (value !in listOf("true", "false")) throw IOException("مقدار منطقی پشتیبان معتبر نیست.")
+        "b" -> if (value != "true" && value != "false") throw IOException("مقدار منطقی پشتیبان معتبر نیست.")
         "i" -> if (value?.toIntOrNull() == null) throw IOException("عدد صحیح پشتیبان معتبر نیست.")
         "l" -> if (value?.toLongOrNull() == null) throw IOException("عدد پشتیبان معتبر نیست.")
         "f" -> if (value?.toFloatOrNull()?.isFinite() != true) throw IOException("عدد اعشاری پشتیبان معتبر نیست.")
