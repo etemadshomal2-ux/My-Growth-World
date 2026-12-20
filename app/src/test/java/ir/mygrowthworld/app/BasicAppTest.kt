@@ -228,6 +228,45 @@ class BasicAppTest {
     }
 
     @Test
+    fun sectionMetadataRoundTripsPersianGoalsAndParentNotes() {
+        val entries = listOf(
+            BookSectionMetadata(12, "حل مسئله‌های کسر", "با شکل و محور اعداد تمرین شود."),
+            BookSectionMetadata(2, "شناخت مفهوم کسر", "ابتدا مثال‌های ساده مرور شود.")
+        )
+        assertEquals(
+            listOf(
+                BookSectionMetadata(2, "شناخت مفهوم کسر", "ابتدا مثال‌های ساده مرور شود."),
+                BookSectionMetadata(12, "حل مسئله‌های کسر", "با شکل و محور اعداد تمرین شود.")
+            ),
+            parseBookSectionMetadata(serializeBookSectionMetadata(entries))
+        )
+    }
+
+    @Test
+    fun sectionMetadataUpsertReplacesAndEmptyEntryRemovesSavedNote() {
+        val initial = listOf(BookSectionMetadata(1, "هدف اول", "یادداشت اول"))
+        assertEquals(
+            listOf(BookSectionMetadata(1, "هدف تازه", "یادداشت تازه")),
+            upsertBookSectionMetadata(initial, BookSectionMetadata(1, "هدف تازه", "یادداشت تازه"))
+        )
+        assertTrue(
+            upsertBookSectionMetadata(initial, BookSectionMetadata(1, "", "")).isEmpty()
+        )
+    }
+
+    @Test
+    fun sectionMetadataEnforcesTextLengthsAndSectionLimit() {
+        val maximum = (1..MAX_BOOK_SECTIONS).map { BookSectionMetadata(it, "هدف $it", "یادداشت $it") }
+        assertEquals(
+            MAX_BOOK_SECTIONS,
+            upsertBookSectionMetadata(maximum, BookSectionMetadata(MAX_BOOK_SECTIONS + 1, "هدف تازه", "یادداشت")).size
+        )
+        assertTrue(parseBookSectionMetadata(serializeBookSectionMetadata(listOf(BookSectionMetadata(1, "گ".repeat(101), "یادداشت")))).isEmpty())
+        assertTrue(parseBookSectionMetadata(serializeBookSectionMetadata(listOf(BookSectionMetadata(1, "هدف", "ی".repeat(501))))).isEmpty())
+        assertTrue(parseBookSectionMetadata("1|*|*").isEmpty())
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
