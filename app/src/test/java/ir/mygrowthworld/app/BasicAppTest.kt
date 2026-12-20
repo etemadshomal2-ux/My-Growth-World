@@ -99,7 +99,7 @@ class BasicAppTest {
 
     @Test
     fun ocrCorrectionNormalizesLineEndingsAndEnforcesSizeLimit() {
-        assertEquals("خط اول\nخط دوم", normalizeOcrEditableText("خط اول\r\nخط دوم\r"))
+        assertEquals("خط اول\nخط دوم\nخط سوم", normalizeOcrEditableText("خط اول\r\nخط دوم\rخط سوم"))
         assertEquals("abc", normalizeOcrEditableText("abcdef", 3))
         assertEquals("", normalizeOcrEditableText("متن", 0))
     }
