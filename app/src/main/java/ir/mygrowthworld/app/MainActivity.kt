@@ -1142,36 +1142,124 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                     Text("هنوز فصلی ثبت نشده است.", fontSize = 11.sp, color = Color.Gray)
                 } else {
                     sections.forEach { section ->
+                        val metadata = sectionMetadata.firstOrNull { it.startPage == section.startPage }
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(11.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(start = 5.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(
-                                    onClick = { pageIndex = (section.startPage - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)) },
-                                    enabled = pageCount > 0,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        Text(section.title, color = Ink, fontWeight = FontWeight.SemiBold)
-                                        Text("صفحه " + section.startPage + " تا " + section.endPage, fontSize = 10.sp, color = Forest)
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        onClick = { pageIndex = (section.startPage - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)) },
+                                        enabled = pageCount > 0,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            Text(section.title, color = Ink, fontWeight = FontWeight.SemiBold)
+                                            Text("صفحه " + section.startPage + " تا " + section.endPage, fontSize = 10.sp, color = Forest)
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            scope.launch {
+                                                context.dataStore.edit { preferences ->
+                                                    preferences[sectionKey] = serializeBookSections(
+                                                        parseBookSections(preferences[sectionKey] ?: "").filterNot { it.startPage == section.startPage }
+                                                    )
+                                                    preferences[sectionMetadataKey] = serializeBookSectionMetadata(
+                                                        parseBookSectionMetadata(preferences[sectionMetadataKey] ?: "").filterNot { it.startPage == section.startPage }
+                                                    )
+                                                }
+                                            }
+                                            if (editingMetadataStartPage == section.startPage) editingMetadataStartPage = null
+                                            sectionMessage = "عنوان و یادداشت مرتبط با آن حذف شد."
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "حذف فصل یا درس", tint = Color(0xFFB05B68))
                                     }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            context.dataStore.edit { preferences ->
-                                                preferences[sectionKey] = serializeBookSections(
-                                                    parseBookSections(preferences[sectionKey] ?: "").filterNot { it.startPage == section.startPage }
-                                                )
-                                            }
-                                        }
-                                        sectionMessage = "عنوان از فهرست حذف شد."
+                                if (metadata != null) {
+                                    if (metadata.learningGoal.isNotBlank()) {
+                                        Text("هدف یادگیری: " + metadata.learningGoal, fontSize = 11.sp, color = Forest)
                                     }
-                                ) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "حذف فصل یا درس", tint = Color(0xFFB05B68))
+                                    if (metadata.parentNote.isNotBlank()) {
+                                        Text("یادداشت راهنما: " + metadata.parentNote, fontSize = 11.sp, color = Ink)
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (editingMetadataStartPage == section.startPage) {
+                                            editingMetadataStartPage = null
+                                        } else {
+                                            editingMetadataStartPage = section.startPage
+                                            metadataGoal = metadata?.learningGoal.orEmpty()
+                                            metadataParentNote = metadata?.parentNote.orEmpty()
+                                            metadataMessage = ""
+                                        }
+                                    },
+                                    modifier = Modifier.align(Alignment.End)
+                                ) { Text(if (editingMetadataStartPage == section.startPage) "بستن ویرایش" else "هدف و یادداشت") }
+                                if (editingMetadataStartPage == section.startPage) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OutlinedTextField(
+                                            value = metadataGoal,
+                                            onValueChange = { metadataGoal = it.take(100) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            label = { Text("هدف یادگیری این فصل") }
+                                        )
+                                        OutlinedTextField(
+                                            value = metadataParentNote,
+                                            onValueChange = { metadataParentNote = it.take(500) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            minLines = 2,
+                                            maxLines = 4,
+                                            label = { Text("یادداشت راهنما برای والد یا کودک") }
+                                        )
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    val entry = BookSectionMetadata(section.startPage, metadataGoal.trim(), metadataParentNote.trim())
+                                                    scope.launch {
+                                                        runCatching {
+                                                            context.dataStore.edit { preferences ->
+                                                                val current = parseBookSectionMetadata(preferences[sectionMetadataKey] ?: "")
+                                                                preferences[sectionMetadataKey] = serializeBookSectionMetadata(
+                                                                    upsertBookSectionMetadata(current, entry)
+                                                                )
+                                                            }
+                                                        }.onSuccess {
+                                                            editingMetadataStartPage = null
+                                                            metadataMessage = "هدف و یادداشت این بخش ذخیره شد."
+                                                        }.onFailure {
+                                                            metadataMessage = "ذخیره یادداشت انجام نشد."
+                                                        }
+                                                    }
+                                                },
+                                                enabled = metadataGoal.length <= 100 && metadataParentNote.length <= 500,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("ذخیره") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        context.dataStore.edit { preferences ->
+                                                            preferences[sectionMetadataKey] = serializeBookSectionMetadata(
+                                                                parseBookSectionMetadata(preferences[sectionMetadataKey] ?: "").filterNot { it.startPage == section.startPage }
+                                                            )
+                                                        }
+                                                        metadataGoal = ""
+                                                        metadataParentNote = ""
+                                                        editingMetadataStartPage = null
+                                                        metadataMessage = "هدف و یادداشت پاک شد."
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("پاک‌کردن") }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                if (metadataMessage.isNotBlank()) Text(metadataMessage, fontSize = 10.sp, color = Forest)
                 if (sectionMessage.isNotBlank()) Text(sectionMessage, fontSize = 10.sp, color = Forest)
             }
         }
