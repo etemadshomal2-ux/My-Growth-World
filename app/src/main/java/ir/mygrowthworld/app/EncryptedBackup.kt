@@ -32,10 +32,10 @@ internal data class BackupSetting(
     val values: List<String>
 )
 
-internal const val MIN_BACKUP_PASSWORD_LENGTH = 10
+internal const val MIN_BACKUP_PASSWORD_LENGTH = 12
 internal const val MAX_BACKUP_PASSWORD_LENGTH = 128
 private const val BACKUP_FORMAT_VERSION = 1
-private const val KDF_ITERATIONS = 210_000
+private const val KDF_ITERATIONS = 600_000
 private const val SALT_LENGTH = 16
 private const val IV_LENGTH = 12
 private const val GCM_TAG_BITS = 128
