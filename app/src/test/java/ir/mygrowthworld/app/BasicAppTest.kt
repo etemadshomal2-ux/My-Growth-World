@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import javax.crypto.Cipher
+import java.time.LocalDate
 
 class BasicAppTest {
     @Test
@@ -529,6 +530,126 @@ class BasicAppTest {
         assertFalse(isSafeZipEntryName("/absolute.txt"))
         assertFalse(isSafeZipEntryName("books/../outside.txt"))
         assertFalse(isSafeZipEntryName("other/private.txt"))
+    }
+
+
+    @Test
+    fun studyTimeIsTrackedOnlyOnLearningScreens() {
+        assertTrue(isStudyTrackingPage("تمرین"))
+        assertTrue(isStudyTrackingPage("مطالعه کتاب"))
+        assertFalse(isStudyTrackingPage("خانه"))
+        assertFalse(isStudyTrackingPage("درس‌ها"))
+        assertFalse(isStudyTrackingPage("والدین"))
+    }
+
+    @Test
+    fun dailyStudyPreferenceNamesValidateDatesAndSeparateCounters() {
+        val date = "2026-12-21"
+        assertEquals("study_seconds_2026-12-21", studySecondsPreferenceName(date))
+        assertEquals("daily_practice_attempts_2026-12-21", dailyPracticeAttemptsPreferenceName(date))
+        assertEquals("daily_practice_correct_2026-12-21", dailyPracticeCorrectPreferenceName(date))
+        assertNotEquals(
+            dailyLessonAttemptsPreferenceName(date, "ریاضی"),
+            dailyLessonAttemptsPreferenceName(date, "فارسی")
+        )
+        assertFalse(dailyLessonAttemptsPreferenceName(date, "ریاضی").contains("ریاضی"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun studyPreferenceNameRejectsImpossibleCalendarDate() {
+        studySecondsPreferenceName("2026-02-30")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun dailyLessonPreferenceNameRejectsBlankLessonTitle() {
+        dailyLessonAttemptsPreferenceName("2026-12-21", " ")
+    }
+
+    @Test
+    fun studyTimeAndDailyCountersAreBoundedAndOverflowSafe() {
+        assertEquals(86_400L, addStudySecondsSafely(86_000L, 900L))
+        assertEquals(86_400L, addStudySecondsSafely(Long.MAX_VALUE, Long.MAX_VALUE))
+        assertEquals(0L, addStudySecondsSafely(-50L, -10L))
+        assertEquals(1_000_000, addDailyCountSafely(999_990, 50))
+        assertEquals(0, addDailyCountSafely(-10, -5))
+    }
+
+    @Test
+    fun weeklyReportAggregatesOnlyTheSelectedDateWindow() {
+        val today = LocalDate.of(2026, 12, 21)
+        val records = listOf(
+            DailyLearningRecord(
+                date = today.minusDays(1),
+                studySeconds = 1_200L,
+                practiceAttempts = 4,
+                correctAnswers = 3,
+                lessonActivities = listOf(DailyLessonActivity("ریاضی", 4, 3))
+            ),
+            DailyLearningRecord(
+                date = today,
+                studySeconds = 300L,
+                practiceAttempts = 2,
+                correctAnswers = 1,
+                lessonActivities = listOf(DailyLessonActivity("ریاضی", 2, 1))
+            ),
+            DailyLearningRecord(
+                date = today.minusDays(31),
+                studySeconds = 9_000L,
+                practiceAttempts = 20,
+                correctAnswers = 20,
+                lessonActivities = listOf(DailyLessonActivity("علوم تجربی", 20, 20))
+            ),
+            DailyLearningRecord(
+                date = today.plusDays(1),
+                studySeconds = 8_000L,
+                practiceAttempts = 9,
+                correctAnswers = 9
+            )
+        )
+
+        val report = buildLearningPeriodReport(today, 7, records)
+        assertEquals(7, report.days.size)
+        assertEquals(today.minusDays(6), report.days.first().date)
+        assertEquals(today, report.days.last().date)
+        assertEquals(1_500L, report.totalStudySeconds)
+        assertEquals(6, report.practiceAttempts)
+        assertEquals(4, report.correctAnswers)
+        assertEquals(2, report.activeDays)
+        assertEquals(
+            listOf(LessonLearningSummary("ریاضی", 6, 4)),
+            report.lessons
+        )
+    }
+
+    @Test
+    fun monthlyReportFillsMissingDaysAndClampsInvalidCorrectCounts() {
+        val today = LocalDate.of(2026, 12, 21)
+        val report = buildLearningPeriodReport(
+            today,
+            30,
+            listOf(
+                DailyLearningRecord(today, 90L, 3, 10),
+                DailyLearningRecord(today, 30L, -2, -1)
+            )
+        )
+        assertEquals(30, report.days.size)
+        assertEquals(120L, report.totalStudySeconds)
+        assertEquals(3, report.practiceAttempts)
+        assertEquals(3, report.correctAnswers)
+        assertEquals(1, report.activeDays)
+        assertEquals(0, report.days.first().practiceAttempts)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun learningReportRejectsInvalidPeriodLength() {
+        buildLearningPeriodReport(LocalDate.of(2026, 12, 21), 0, emptyList())
+    }
+
+    @Test
+    fun studyDurationFormattingHandlesEmptyShortAndLongSessions() {
+        assertEquals("0 دقیقه", formatStudyDuration(0L))
+        assertEquals("کمتر از ۱ دقیقه", formatStudyDuration(45L))
+        assertEquals("1 ساعت و 5 دقیقه", formatStudyDuration(3_900L))
     }
 
 }
