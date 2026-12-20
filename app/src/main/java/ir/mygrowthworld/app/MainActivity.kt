@@ -122,7 +122,7 @@ internal fun parseWeeklyPlan(serialized: String): List<WeeklyPlanItem> =
         }.getOrNull() ?: return@mapNotNull null
         if (title.isBlank() || title.length > 60) return@mapNotNull null
         WeeklyPlanItem(day, time, title)
-    }.distinct().sortedWith(compareBy<WeeklyPlanItem> { it.day }.thenBy { it.time }.thenBy { it.title })
+    }.distinct().sortedWith(compareBy<WeeklyPlanItem> { it.day }.thenBy { it.time }.thenBy { it.title }).toList()
 
 internal fun serializeWeeklyPlan(items: List<WeeklyPlanItem>): String =
     items.asSequence()
