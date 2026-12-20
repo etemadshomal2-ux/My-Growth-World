@@ -41,6 +41,7 @@ private val FAILURES = intPreferencesKey("parent_pin_failures")
 private val LOCK_UNTIL = longPreferencesKey("parent_pin_lock_until")
 private val SCHOOL_MODE = stringPreferencesKey("school_mode")
 private val PRACTICE_COUNT = intPreferencesKey("practice_count")
+private val CORRECT_COUNT = intPreferencesKey("correct_count")
 private const val TASK_PREFIX = "task_"
 private val Forest = Color(0xFF688B78)
 private val Ink = Color(0xFF303A38)
@@ -55,15 +56,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Lesson(val title: String, val description: String, val icon: String, val question: String)
+private data class QuizQuestion(val prompt: String, val options: List<String>, val correctIndex: Int, val explanation: String)
+private data class Lesson(val title: String, val description: String, val icon: String, val quiz: QuizQuestion)
 private val lessons = listOf(
-    Lesson("ریاضی", "عددها، عملیات و حل مسئله", "🔢", "۲۴ مهره را بین ۴ گروه مساوی تقسیم کن. در هر گروه چند مهره قرار می‌گیرد؟"),
-    Lesson("فارسی و نگارش", "خواندن، واژه‌آموزی و نوشتن", "📚", "یک بند کوتاه درباره یک کار مهربانانه بنویس. آغاز، میانه و پایان داشته باشد."),
-    Lesson("علوم", "مشاهده، پرسش و آزمایش", "🔬", "سه تغییر در طبیعت را نام ببر و بگو کدام‌یک برگشت‌پذیر است."),
-    Lesson("مطالعات اجتماعی", "خانه، مدرسه و جامعه", "🌍", "برای همکاری بهتر در کلاس، دو پیشنهاد عملی بنویس."),
-    Lesson("قرآن", "روخوانی و اندیشه در پیام‌ها", "🌱", "با همراهی والد، یک پیام اخلاقی از درس امروز را با زبان خودت توضیح بده."),
-    Lesson("هدیه‌های آسمان", "مهربانی، مسئولیت و ارزش‌ها", "💛", "یک نمونه از مسئولیت‌پذیری در خانه یا مدرسه تعریف کن."),
-    Lesson("انگلیسی تکمیلی", "واژه‌های ساده و روزمره", "🔤", "سه واژه انگلیسی درباره خانواده را بنویس و معنی فارسی آن‌ها را بگو.")
+    Lesson("ریاضی", "عددها، عملیات و حل مسئله", "🔢", QuizQuestion("۲۴ مهره را بین ۴ گروه مساوی تقسیم می‌کنیم. سهم هر گروه چند مهره است؟", listOf("۴", "۶", "۸", "۱۲"), 1, "چون ۴ × ۶ = ۲۴، سهم هر گروه ۶ مهره است.")),
+    Lesson("فارسی و نگارش", "خواندن، واژه‌آموزی و نوشتن", "📚", QuizQuestion("در پایان یک جمله خبری معمولاً کدام نشانه می‌آید؟", listOf("؟", "!", "؛", "."), 3, "جمله خبری معمولاً با نقطه پایان می‌یابد.")),
+    Lesson("علوم", "مشاهده، پرسش و آزمایش", "🔬", QuizQuestion("تبدیل آب مایع به بخار بر اثر گرما چه نام دارد؟", listOf("انجماد", "تبخیر", "ذوب", "میعان"), 1, "در تبخیر، آب مایع به بخار آب تبدیل می‌شود.")),
+    Lesson("مطالعات اجتماعی", "خانه، مدرسه و جامعه", "🌍", QuizQuestion("برای نمایش ساده مکان‌ها از دید بالا از چه چیزی استفاده می‌کنیم؟", listOf("نقشه", "ساعت", "دماسنج", "خط‌کش"), 0, "نقشه، نمایش ساده و کوچک‌شده مکان‌هاست.")),
+    Lesson("قرآن", "روخوانی و اندیشه در پیام‌ها", "🌱", QuizQuestion("کدام رفتار نمونه‌ای از راستگویی است؟", listOf("پنهان کردن اشتباه", "گفتن حقیقت با ادب", "سرزنش دوست", "قول بی‌عمل"), 1, "راستگویی یعنی حقیقت را درست و با ادب بیان کنیم.")),
+    Lesson("هدیه‌های آسمان", "مهربانی، مسئولیت و ارزش‌ها", "💛", QuizQuestion("وسیله‌ای را از دوستت امانت گرفته‌ای؛ چه کار درست است؟", listOf("برای همیشه نگه دارم", "سالم و به‌موقع برگردانم", "به دیگری بدهم", "فراموش کنم"), 1, "امانت‌داری یعنی از وسیله مراقبت کنیم و آن را به صاحبش برگردانیم.")),
+    Lesson("انگلیسی تکمیلی", "واژه‌های ساده و روزمره", "🔤", QuizQuestion("معنی واژه انگلیسی book چیست؟", listOf("مداد", "کتاب", "خانه", "آب"), 1, "Book به معنی کتاب است."))
 )
 private val tasks = listOf("صبحانه و آماده شدن", "مرور کوتاه درس‌ها", "مدرسه یا کلاس آنلاین", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی وسایل فردا و خواب به‌موقع")
 
@@ -74,8 +76,6 @@ private fun GrowthApp(context: Context) {
     var page by remember { mutableStateOf("خانه") }
     var unlocked by remember { mutableStateOf(false) }
     var lesson by remember { mutableStateOf(lessons.first()) }
-    var answer by remember { mutableStateOf("") }
-    var hint by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -122,12 +122,17 @@ private fun GrowthApp(context: Context) {
                 }
                 when (page) {
                     "خانه" -> HomePage(done.size) { lesson = it; answer = ""; hint = false; page = "تمرین" }
-                    "درس‌ها" -> LessonsPage { lesson = it; answer = ""; hint = false; page = "تمرین" }
+                    "درس‌ها" -> LessonsPage { lesson = it; page = "تمرین" }
                     "برنامه" -> SchedulePage(done, mode) { task, checked ->
                         scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
                     }
-                    "تمرین" -> PracticePage(lesson, answer, { answer = it }, hint, { hint = !hint }) {
-                        scope.launch { context.dataStore.edit { it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + 1 } }
+                    "تمرین" -> PracticePage(lesson) { correct ->
+                        scope.launch {
+                            context.dataStore.edit {
+                                it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + 1
+                                if (correct) it[CORRECT_COUNT] = (it[CORRECT_COUNT] ?: 0) + 1
+                            }
+                        }
                         page = "درس‌ها"
                     }
                     "والدین-راه‌اندازی", "والدین-تغییررمز" -> PinSetupPage(pin, { pin = it.filter(Char::isDigit).take(6) }, confirm, { confirm = it.filter(Char::isDigit).take(6) }, message, busy) {
@@ -172,7 +177,7 @@ private fun GrowthApp(context: Context) {
                     }
                     "والدین" -> if (unlocked) ParentPage(
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
-                        done.size, prefs[PRACTICE_COUNT] ?: 0,
+                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { unlocked = false; page = "خانه" }
                     ) else { page = "والدین-ورود" }
@@ -272,21 +277,44 @@ private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boo
 }
 
 @Composable
-private fun PracticePage(item: Lesson, answer: String, onAnswer: (String) -> Unit, hint: Boolean, onHint: () -> Unit, onDone: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        SectionTitle("تمرین با آوا", item.title)
+private fun PracticePage(item: Lesson, onDone: (Boolean) -> Unit) {
+    var selected by remember(item.title) { mutableIntStateOf(-1) }
+    var checked by remember(item.title) { mutableStateOf(false) }
+    val correct = selected == item.quiz.correctIndex
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("آزمون کوتاه با آوا", item.title)
         Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp)) {
-                Text("🌼 آوا می‌پرسد:", fontWeight = FontWeight.Bold)
+                Text("🌼 با حوصله فکر کن و یک پاسخ را انتخاب کن.", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
-                Text(item.question, fontSize = 15.sp)
+                Text(item.quiz.prompt, fontSize = 15.sp)
             }
         }
-        OutlinedTextField(answer, onAnswer, Modifier.fillMaxWidth(), label = { Text("پاسخ من") }, minLines = 3)
-        OutlinedButton(onClick = onHint) { Text(if (hint) "پنهان کردن راهنمایی" else "یک راهنمایی می‌خواهم") }
-        if (hint) Text("به واژه‌های کلیدی سؤال، مثال‌های کلاس و تجربه‌های روزمره فکر کن. پاسخ را با زبان خودت توضیح بده.", color = Forest, fontSize = 13.sp)
-        Button(onClick = onDone, enabled = answer.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("ثبت پایان تمرین") }
-        Text("در این نسخه پاسخ تشریحی به‌صورت خودکار نمره‌گذاری نمی‌شود.", color = Color.Gray, fontSize = 11.sp)
+        item.quiz.options.forEachIndexed { index, option ->
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { selected = index; checked = false },
+                colors = CardDefaults.cardColors(containerColor = if (selected == index) Rose else Color.White),
+                shape = RoundedCornerShape(15.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = selected == index, onClick = { selected = index; checked = false })
+                    Text(option, Modifier.weight(1f), fontSize = 14.sp)
+                }
+            }
+        }
+        Button(onClick = { checked = true }, enabled = selected >= 0, modifier = Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
+        if (checked) {
+            Card(colors = CardDefaults.cardColors(containerColor = if (correct) Color(0xFFE4F1E8) else Rose), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(if (correct) "آفرین! پاسخ درست است 🌟" else "اشکالی ندارد؛ با هم یاد می‌گیریم 🌷", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(5.dp))
+                    Text(item.quiz.explanation, fontSize = 13.sp)
+                    if (!correct) Text("پاسخ درست: " + item.quiz.options[item.quiz.correctIndex], fontSize = 12.sp, color = Forest)
+                }
+            }
+            Button(onClick = { onDone(correct) }, modifier = Modifier.fillMaxWidth()) { Text("ثبت نتیجه و ادامه") }
+        }
+        Text("این سؤال تمرین آموزشی تألیفی است و ادعا نمی‌شود عین سؤال کتاب رسمی باشد.", color = Color.Gray, fontSize = 11.sp)
     }
 }
 
@@ -315,7 +343,7 @@ private fun PinLoginPage(pin: String, onPin: (String) -> Unit, message: String, 
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, onChangePin: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, onChangePin: () -> Unit, onLock: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
         item { SectionTitle("پنل والدین", "مدیریت همراهی آموزشی کودک") }
         item {
@@ -333,6 +361,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
         }
         item { MetricCard("فعالیت‌های تکمیل‌شده امروز", completed.toString()) }
         item { MetricCard("تمرین‌های ثبت‌شده", practiceCount.toString()) }
+        item { MetricCard("پاسخ‌های درست", correctCount.toString()) }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
