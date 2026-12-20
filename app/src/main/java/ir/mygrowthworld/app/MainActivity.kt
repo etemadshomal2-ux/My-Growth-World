@@ -121,7 +121,7 @@ private fun GrowthApp(context: Context) {
                     Text("آوا 🌼", color = Ink, fontWeight = FontWeight.SemiBold)
                 }
                 when (page) {
-                    "خانه" -> HomePage(done.size) { lesson = it; answer = ""; hint = false; page = "تمرین" }
+                    "خانه" -> HomePage(done.size) { lesson = it; page = "تمرین" }
                     "درس‌ها" -> LessonsPage { lesson = it; page = "تمرین" }
                     "برنامه" -> SchedulePage(done, mode) { task, checked ->
                         scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
