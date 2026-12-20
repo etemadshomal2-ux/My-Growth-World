@@ -1662,7 +1662,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("متن استخراج‌شده — صفحه " + (pageIndex + 1), fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { speech.speak(ocrText) }, enabled = speech.available, modifier = Modifier.weight(1f)) { Text("خواندن متن") }
+                        Button(onClick = { speech.speak(ocrText) }, enabled = speech.available && speech.enabled, modifier = Modifier.weight(1f)) { Text("خواندن متن") }
                         OutlinedButton(onClick = { speech.stop() }) { Text("توقف صدا") }
                     }
                     Text(speech.status, fontSize = 10.sp, color = Color.Gray)
@@ -2180,7 +2180,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
       Text("با دقت بخوان 🌼",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Forest)
       Text(question.prompt,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-       OutlinedButton(onClick={ speech.speak(question.prompt + ". گزینه‌ها: " + question.options.joinToString(". ")) },enabled=speech.available,modifier=Modifier.weight(1f)) { Text("شنیدن سؤال و گزینه‌ها",fontSize=10.sp) }
+       OutlinedButton(onClick={ speech.speak(question.prompt + ". گزینه‌ها: " + question.options.joinToString(". ")) },enabled=speech.available && speech.enabled,modifier=Modifier.weight(1f)) { Text("شنیدن سؤال و گزینه‌ها",fontSize=10.sp) }
        OutlinedButton(onClick={ speech.stop() }) { Text("توقف",fontSize=10.sp) }
       }
       if (canOpenPracticeHint(practiceMode, answerChecked, selected == question.correctIndex)) {
