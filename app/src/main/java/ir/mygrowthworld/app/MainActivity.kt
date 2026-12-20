@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -455,6 +457,7 @@ private fun GrowthApp(context: Context) {
     }
     val prefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
     var page by remember { mutableStateOf("خانه") }
+    var appInForeground by remember { mutableStateOf(false) }
     var unlocked by remember { mutableStateOf(false) }
     var lesson by remember { mutableStateOf(lessons.first()) }
     var reviewMode by remember { mutableStateOf(false) }
@@ -472,6 +475,8 @@ private fun GrowthApp(context: Context) {
     var backupPickerActive by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) appInForeground = true
+            if (event == Lifecycle.Event.ON_PAUSE) appInForeground = false
             if (event == Lifecycle.Event.ON_STOP) speech.stop()
             if (event == Lifecycle.Event.ON_STOP && (page.startsWith("والدین") || page == "پشتیبان") && !backupPickerActive) {
                 unlocked = false
@@ -486,13 +491,48 @@ private fun GrowthApp(context: Context) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(page, appInForeground) {
+        if (isStudyTrackingPage(page) && appInForeground) {
+            var pendingSeconds = 0L
+            var lastElapsedRealtime = SystemClock.elapsedRealtime()
+
+            suspend fun flushStudyTime() {
+                val secondsToSave = pendingSeconds
+                if (secondsToSave <= 0L) return
+                val dateKey = java.time.LocalDate.now().toString()
+                withContext(NonCancellable) {
+                    context.dataStore.edit { preferences ->
+                        val key = longPreferencesKey(studySecondsPreferenceName(dateKey))
+                        preferences[key] = addStudySecondsSafely(preferences[key] ?: 0L, secondsToSave)
+                    }
+                    pendingSeconds = 0L
+                }
+            }
+
+            try {
+                while (true) {
+                    delay(15_000L)
+                    val nowElapsedRealtime = SystemClock.elapsedRealtime()
+                    pendingSeconds += ((nowElapsedRealtime - lastElapsedRealtime) / 1_000L).coerceAtLeast(0L)
+                    lastElapsedRealtime = nowElapsedRealtime
+                    flushStudyTime()
+                }
+            } finally {
+                val nowElapsedRealtime = SystemClock.elapsedRealtime()
+                pendingSeconds += ((nowElapsedRealtime - lastElapsedRealtime) / 1_000L).coerceAtLeast(0L)
+                flushStudyTime()
+            }
+        }
+    }
+
     var lockTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(prefs[LOCK_UNTIL]) {
         val remaining = (prefs[LOCK_UNTIL] ?: 0L) - System.currentTimeMillis()
         if (remaining > 0) delay(remaining)
         lockTick++
     }
-    val today = java.time.LocalDate.now().toString()
+    val todayDate = java.time.LocalDate.now()
+    val today = todayDate.toString()
     val mode = prefs[SCHOOL_MODE] ?: "حضوری"
     val defaultTasks = defaultTasksForMode(mode)
     val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().filter { it !in defaultTasks }
@@ -524,10 +564,28 @@ private fun GrowthApp(context: Context) {
         }
     }
     val weeklyActivity = (0..6).map { offset ->
-        val date = java.time.LocalDate.now().minusDays(offset.toLong()).toString()
+        val date = todayDate.minusDays(offset.toLong()).toString()
         val count = prefs.asMap().count { it.key.name.startsWith(TASK_PREFIX + date + "_") && it.value == true }
         date to count
     }
+    val dailyLearningRecords = (0..29).map { offset ->
+        val date = todayDate.minusDays((29 - offset).toLong())
+        val dateKey = date.toString()
+        val lessonActivities = lessons.mapNotNull { item ->
+            val attempts = prefs[intPreferencesKey(dailyLessonAttemptsPreferenceName(dateKey, item.title))] ?: 0
+            val correct = prefs[intPreferencesKey(dailyLessonCorrectPreferenceName(dateKey, item.title))] ?: 0
+            if (attempts == 0 && correct == 0) null else DailyLessonActivity(item.title, attempts, correct)
+        }
+        DailyLearningRecord(
+            date = date,
+            studySeconds = prefs[longPreferencesKey(studySecondsPreferenceName(dateKey))] ?: 0L,
+            practiceAttempts = prefs[intPreferencesKey(dailyPracticeAttemptsPreferenceName(dateKey))] ?: 0,
+            correctAnswers = prefs[intPreferencesKey(dailyPracticeCorrectPreferenceName(dateKey))] ?: 0,
+            lessonActivities = lessonActivities
+        )
+    }
+    val weeklyLearningReport = buildLearningPeriodReport(todayDate, 7, dailyLearningRecords)
+    val monthlyLearningReport = buildLearningPeriodReport(todayDate, 30, dailyLearningRecords)
     val books = prefs.asMap().mapNotNull { (key, value) ->
         if (key.name.startsWith(BOOK_PREFIX) && value is String) {
             val filename = key.name.removePrefix(BOOK_PREFIX)
@@ -844,6 +902,15 @@ private fun GrowthApp(context: Context) {
                                 val correctKey = intPreferencesKey("lesson_correct_" + lesson.title)
                                 preferences[attemptKey] = (preferences[attemptKey] ?: 0) + total
                                 preferences[correctKey] = (preferences[correctKey] ?: 0) + correct
+                                val dateKey = java.time.LocalDate.now().toString()
+                                val dailyAttemptsKey = intPreferencesKey(dailyPracticeAttemptsPreferenceName(dateKey))
+                                val dailyCorrectKey = intPreferencesKey(dailyPracticeCorrectPreferenceName(dateKey))
+                                val lessonDailyAttemptsKey = intPreferencesKey(dailyLessonAttemptsPreferenceName(dateKey, lesson.title))
+                                val lessonDailyCorrectKey = intPreferencesKey(dailyLessonCorrectPreferenceName(dateKey, lesson.title))
+                                preferences[dailyAttemptsKey] = addDailyCountSafely(preferences[dailyAttemptsKey] ?: 0, total)
+                                preferences[dailyCorrectKey] = addDailyCountSafely(preferences[dailyCorrectKey] ?: 0, correct)
+                                preferences[lessonDailyAttemptsKey] = addDailyCountSafely(preferences[lessonDailyAttemptsKey] ?: 0, total)
+                                preferences[lessonDailyCorrectKey] = addDailyCountSafely(preferences[lessonDailyCorrectKey] ?: 0, correct)
                                 val currentMistakes = parseMistakeRecords(preferences[MISTAKE_RECORDS] ?: "")
                                 preferences[MISTAKE_RECORDS] = serializeMistakeRecords(
                                     applyQuestionOutcomes(currentMistakes, lesson.title, outcomes, System.currentTimeMillis())
@@ -896,6 +963,7 @@ private fun GrowthApp(context: Context) {
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
                         done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, validMistakeRecords, weeklyActivity,
                         lessons.map { item -> Triple(item.title, prefs[intPreferencesKey("lesson_attempt_" + item.title)] ?: 0, prefs[intPreferencesKey("lesson_correct_" + item.title)] ?: 0) },
+                        weeklyLearningReport, monthlyLearningReport,
                         speech.status,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { page = "پشتیبان" },
@@ -2174,7 +2242,7 @@ private fun BackupPage(
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, mistakeRecords: List<MistakeRecord>, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, speechStatus: String, onChangePin: () -> Unit, onBackup: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, mistakeRecords: List<MistakeRecord>, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, weeklyLearningReport: LearningPeriodReport, monthlyLearningReport: LearningPeriodReport, speechStatus: String, onChangePin: () -> Unit, onBackup: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
     val mistakeCount = mistakeRecords.size
@@ -2250,9 +2318,12 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
             }
         } else if (tab == "گزارش") {
             item {
+                LearningReportCard(weeklyLearningReport, monthlyLearningReport)
+            }
+            item {
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        Text("فعالیت هفت روز اخیر", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("تکمیل فعالیت‌های برنامه در هفت روز اخیر", fontWeight = FontWeight.Bold, color = Ink)
                         weeklyActivity.forEachIndexed { index, item ->
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -2314,7 +2385,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                 Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(17.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("حدود گزارش", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("برای گزارش تسلط معتبر، تعداد بیشتری سؤال استاندارد و پوشش فصل‌به‌فصل لازم است. زمان مطالعه نیز در این نسخه اندازه‌گیری نمی‌شود.", fontSize = 11.sp, color = Ink)
+                        Text("ثبت زمان از نسخه ۱.۱۸ به بعد و فقط هنگام حضور برنامه در صفحه تمرین یا مطالعه PDF انجام می‌شود. داده‌های قبلی به گذشته نسبت داده نمی‌شوند. درصد پاسخ درست نیز به‌دلیل محدود بودن بانک تألیفی، معیار رسمی تسلط نیست.", fontSize = 11.sp, color = Ink)
                     }
                 }
             }
@@ -2341,10 +2412,108 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                         ParentStatus("صدای فارسی آفلاین", speechStatus)
                         ParentStatus("مربی هوشمند مکالمه‌ای", "در این نسخه پیاده‌سازی نشده")
                         ParentStatus("گزارش خطاهای حل‌نشده", "فعال؛ محدود به ۲۸ سؤال تألیفی فعلی")
+                        ParentStatus("زمان مطالعه", "ثبت زمان foreground در تمرین و مطالعه PDF؛ ذخیره دوره‌ای روی دستگاه")
+                        ParentStatus("گزارش هفتگی/ماهانه", "۷ و ۳۰ روز اخیر؛ تلاش و پاسخ به تفکیک درس، بدون ادعای تسلط رسمی")
                         ParentStatus("گزارش تحلیلی تسلط", "هنوز معتبر نیست؛ بانک سؤال جامع و تطبیق فصل‌به‌فصل لازم است")
                     }
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun LearningReportCard(
+    weeklyReport: LearningPeriodReport,
+    monthlyReport: LearningPeriodReport
+) {
+    var periodDays by remember { mutableIntStateOf(7) }
+    val report = if (periodDays == 7) weeklyReport else monthlyReport
+    val today = java.time.LocalDate.now()
+    val maxStudySeconds = report.days.maxOfOrNull { it.studySeconds }?.coerceAtLeast(1L) ?: 1L
+    val accuracy = calculateAccuracyPercent(report.correctAnswers, report.practiceAttempts)
+
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Text("زمان مطالعه و تلاش آموزشی", fontWeight = FontWeight.Bold, color = Ink)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = periodDays == 7,
+                    onClick = { periodDays = 7 },
+                    label = { Text("۷ روز اخیر") }
+                )
+                FilterChip(
+                    selected = periodDays == 30,
+                    onClick = { periodDays = 30 },
+                    label = { Text("۳۰ روز اخیر") }
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("زمان مطالعه ثبت‌شده", fontSize = 10.sp, color = Color.Gray)
+                    Text(formatStudyDuration(report.totalStudySeconds), fontSize = 15.sp, color = Forest, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("روزهای فعال", fontSize = 10.sp, color = Color.Gray)
+                    Text("\${report.activeDays} از \${periodDays} روز", fontSize = 15.sp, color = Forest, fontWeight = FontWeight.Bold)
+                }
+            }
+            Divider(color = Color(0xFFEDEFEA))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("پاسخ‌های ثبت‌شده", fontSize = 10.sp, color = Color.Gray)
+                    Text(report.practiceAttempts.toString(), fontSize = 15.sp, color = Ink, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("درستی پاسخ‌ها", fontSize = 10.sp, color = Color.Gray)
+                    Text(if (report.practiceAttempts == 0) "بدون تمرین" else "\${accuracy}٪", fontSize = 15.sp, color = Ink, fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("زمان هر روز", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            report.days.asReversed().forEach { day ->
+                val progress = (day.studySeconds.toFloat() / maxStudySeconds.toFloat()).coerceIn(0f, 1f)
+                val weekday = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")[(day.date.dayOfWeek.value + 1) % 7]
+                val dayLabel = if (day.date == today) "امروز" else "\${weekday} \${day.date.dayOfMonth}"
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(dayLabel, fontSize = 10.sp, color = Ink)
+                        Text("\${formatStudyDuration(day.studySeconds)} · \${day.practiceAttempts} پاسخ", fontSize = 10.sp, color = Forest)
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = Forest,
+                        trackColor = Color(0xFFE9EEEA)
+                    )
+                }
+            }
+            Divider(color = Color(0xFFEDEFEA))
+            Text("تلاش به تفکیک درس", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            if (report.lessons.isEmpty()) {
+                Text("در این بازه جلسه تمرینی ثبت‌شده‌ای وجود ندارد.", fontSize = 10.sp, color = Color.Gray)
+            } else {
+                report.lessons.forEach { lesson ->
+                    val lessonAccuracy = calculateAccuracyPercent(lesson.correctAnswers, lesson.attempts)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(lesson.lessonTitle, fontSize = 11.sp, color = Ink)
+                            Text("\${lesson.correctAnswers} از \${lesson.attempts} · \${lessonAccuracy}٪", fontSize = 10.sp, color = Forest)
+                        }
+                        LinearProgressIndicator(
+                            progress = { lessonAccuracy / 100f },
+                            modifier = Modifier.fillMaxWidth().height(5.dp),
+                            color = Forest,
+                            trackColor = Color(0xFFE9EEEA)
+                        )
+                    }
+                }
+            }
+            Text(
+                "زمان فقط در صفحه تمرین و مطالعه PDF، هنگام فعال‌بودن برنامه ثبت می‌شود. درصدها مربوط به سؤال‌های تألیفی فعلی هستند و نشانه قطعی تسلط درسی نیستند.",
+                fontSize = 10.sp,
+                color = Color.Gray
+            )
         }
     }
 }
