@@ -247,6 +247,42 @@ internal data class BookEntry(val filename: String, val title: String, val subje
 
 internal data class BookBookmark(val page: Int, val title: String)
 
+internal data class BookSection(val startPage: Int, val endPage: Int, val title: String)
+
+internal const val MAX_BOOK_SECTIONS = 100
+
+internal fun parseBookSections(serialized: String): List<BookSection> =
+    serialized.lineSequence().take(MAX_BOOK_SECTIONS).mapNotNull { line ->
+        val parts = line.split('|', limit = 3)
+        if (parts.size != 3) return@mapNotNull null
+        val start = parts[0].toIntOrNull() ?: return@mapNotNull null
+        val end = parts[1].toIntOrNull() ?: return@mapNotNull null
+        if (start < 1 || end < start) return@mapNotNull null
+        val title = runCatching {
+            String(Base64.getUrlDecoder().decode(parts[2]), Charsets.UTF_8).trim()
+        }.getOrNull() ?: return@mapNotNull null
+        if (title.isBlank() || title.length > 60) return@mapNotNull null
+        BookSection(start, end, title)
+    }.distinctBy { it.startPage }.sortedBy { it.startPage }.toList()
+
+internal fun upsertBookSection(sections: List<BookSection>, section: BookSection): List<BookSection> {
+    if (section.startPage < 1 || section.endPage < section.startPage || section.title.isBlank() || section.title.length > 60) return sections
+    val current = sections.filterNot { it.startPage == section.startPage }
+    if (current.size >= MAX_BOOK_SECTIONS) return current.sortedBy { it.startPage }
+    return (current + section).distinctBy { it.startPage }.sortedBy { it.startPage }
+}
+
+internal fun serializeBookSections(sections: List<BookSection>): String =
+    sections.asSequence()
+        .filter { it.startPage >= 1 && it.endPage >= it.startPage && it.title.isNotBlank() && it.title.length <= 60 }
+        .distinctBy { it.startPage }
+        .take(MAX_BOOK_SECTIONS)
+        .sortedBy { it.startPage }
+        .joinToString("\n") { section ->
+            val encodedTitle = Base64.getUrlEncoder().withoutPadding().encodeToString(section.title.trim().toByteArray(Charsets.UTF_8))
+            section.startPage.toString() + "|" + section.endPage.toString() + "|" + encodedTitle
+        }
+
 internal fun parseBookBookmarks(serialized: String): List<BookBookmark> =
     serialized.lineSequence().take(50).mapNotNull { line ->
         val parts = line.split('|', limit = 2)
