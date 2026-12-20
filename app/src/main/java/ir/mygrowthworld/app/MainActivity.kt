@@ -582,7 +582,7 @@ private fun GrowthApp(context: Context) {
                 } catch (error: Exception) {
                     backupMessage = error.message ?: "ساخت پشتیبان انجام نشد. اگر فایل ناقص ساخته شده، آن را پاک کن."
                 } finally {
-                    password.fill('\\u0000')
+                    password.fill(0.toChar())
                     backupBusy = false
                 }
             }
@@ -604,7 +604,7 @@ private fun GrowthApp(context: Context) {
             backupPickerActive = true
             backupExportPicker.launch("My-Growth-World-backup-${System.currentTimeMillis()}.mwg")
         }
-        password.fill('\\u0000')
+        password.fill(0.toChar())
     }
     val startBackupRestore: () -> Unit = {
         val uri = selectedBackupUri
@@ -639,12 +639,12 @@ private fun GrowthApp(context: Context) {
                 } catch (error: Exception) {
                     backupMessage = error.message ?: "بازیابی انجام نشد؛ گذرواژه یا فایل را بررسی کن."
                 } finally {
-                    password.fill('\\u0000')
+                    password.fill(0.toChar())
                     backupBusy = false
                 }
             }
         }
-        if (uri == null || !validateBackupPassword(password)) password.fill('\\u0000')
+        if (uri == null || !validateBackupPassword(password)) password.fill(0.toChar())
     }
     MaterialTheme(colorScheme = lightColorScheme(primary = Forest, background = Canvas, surface = Color.White, onSurface = Ink)) {
         Scaffold(containerColor = Canvas, bottomBar = {
