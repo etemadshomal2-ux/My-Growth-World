@@ -2196,7 +2196,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
          Text(question.hint,fontSize=12.sp,color=Ink)
          OutlinedButton(
           onClick={ speech.speak(question.hint) },
-          enabled=speech.available,
+          enabled=speech.available && speech.enabled,
           modifier=Modifier.fillMaxWidth()
          ) { Text("شنیدن سرنخ آوا") }
         }
@@ -2225,7 +2225,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
        Text(if(isCorrect) "آفرین! پاسخ درست بود 🌟" else "اشکالی ندارد؛ با توضیح آوا یاد می‌گیریم 🌱",fontWeight=FontWeight.Bold,color=Forest,fontSize=13.sp)
        Text(question.explanation,fontSize=12.sp,color=Ink)
        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick={ speech.speak(question.explanation) },enabled=speech.available,modifier=Modifier.weight(1f)) { Text("شنیدن توضیح آوا",fontSize=10.sp) }
+        OutlinedButton(onClick={ speech.speak(question.explanation) },enabled=speech.available && speech.enabled,modifier=Modifier.weight(1f)) { Text("شنیدن توضیح آوا",fontSize=10.sp) }
         OutlinedButton(onClick={ speech.stop() }) { Text("توقف",fontSize=10.sp) }
        }
        Button(onClick={
