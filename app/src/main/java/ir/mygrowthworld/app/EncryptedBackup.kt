@@ -15,7 +15,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.SecureRandom
-import java.util.Collections
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -229,6 +228,7 @@ internal suspend fun restoreEncryptedBackup(
     encryptedZip.delete()
     stagedBooks.deleteRecursively()
     previousBooks.deleteRecursively()
+    var restoreCommitted = false
 
     try {
         decryptToFile(input, encryptedZip, password)
@@ -312,11 +312,12 @@ internal suspend fun restoreEncryptedBackup(
             if (previousBooks.exists()) previousBooks.renameTo(currentBooks)
             throw error
         }
+        restoreCommitted = true
         previousBooks.deleteRecursively()
     } finally {
         encryptedZip.delete()
         stagedBooks.deleteRecursively()
-        previousBooks.deleteRecursively()
+        if (restoreCommitted) previousBooks.deleteRecursively()
     }
 }
 
