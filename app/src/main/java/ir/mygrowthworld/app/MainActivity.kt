@@ -903,6 +903,13 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     var sectionEndPage by remember(file.absolutePath) { mutableStateOf("1") }
     var sectionMessage by remember(file.absolutePath) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val sectionStartNumber = normalizeWeeklyPlanDigits(sectionStartPage).toIntOrNull()
+    val sectionEndNumber = normalizeWeeklyPlanDigits(sectionEndPage).toIntOrNull()
+    val sectionExistsAtStart = sectionStartNumber != null && sections.any { it.startPage == sectionStartNumber }
+    val canSaveSection = sectionTitle.trim().isNotEmpty() && sectionTitle.trim().length <= 60 &&
+        sectionStartNumber != null && sectionEndNumber != null && sectionStartNumber >= 1 &&
+        sectionEndNumber >= sectionStartNumber && sectionEndNumber <= pageCount &&
+        (sections.size < MAX_BOOK_SECTIONS || sectionExistsAtStart)
 
     LaunchedEffect(file.absolutePath) {
         val storedPage = context.dataStore.data.first()[progressKey] ?: 0
@@ -1027,6 +1034,93 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                 }
                 if (bookmarkMessage.isNotBlank()) Text(bookmarkMessage, fontSize = 10.sp, color = Forest)
                 Text("حداکثر ۵۰ نشانک برای هر کتاب؛ نشانک‌ها فقط روی همین گوشی ذخیره می‌شوند.", fontSize = 10.sp, color = Color.Gray)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF0EB)), shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("فهرست فصل‌ها و درس‌های این کتاب", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("عنوان هر فصل یا درس را همراه بازه صفحه‌های PDF ثبت کن. این فهرست را والد یا کاربر وارد می‌کند و محتوای رسمی خودکار تشخیص داده نمی‌شود.", fontSize = 10.sp, color = Color.Gray)
+                OutlinedTextField(
+                    value = sectionTitle,
+                    onValueChange = { sectionTitle = it.take(60) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("عنوان فصل یا درس") }
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = sectionStartPage,
+                        onValueChange = { sectionStartPage = normalizeWeeklyPlanDigits(it).filter { char -> char.isDigit() }.take(4) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("از صفحه") }
+                    )
+                    OutlinedTextField(
+                        value = sectionEndPage,
+                        onValueChange = { sectionEndPage = normalizeWeeklyPlanDigits(it).filter { char -> char.isDigit() }.take(4) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        label = { Text("تا صفحه") }
+                    )
+                }
+                Button(
+                    onClick = {
+                        val newSection = BookSection(sectionStartNumber ?: 1, sectionEndNumber ?: 1, sectionTitle.trim())
+                        scope.launch {
+                            runCatching {
+                                context.dataStore.edit { preferences ->
+                                    val current = parseBookSections(preferences[sectionKey] ?: "")
+                                    preferences[sectionKey] = serializeBookSections(upsertBookSection(current, newSection))
+                                }
+                            }.onSuccess {
+                                sectionMessage = "فصل/درس «" + newSection.title + "» ذخیره شد."
+                                sectionTitle = ""
+                            }.onFailure {
+                                sectionMessage = "ذخیره فهرست فصل‌ها انجام نشد."
+                            }
+                        }
+                    },
+                    enabled = pageCount > 0 && canSaveSection,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("ثبت در فهرست کتاب") }
+                Text(sections.size.toString() + " عنوان ثبت‌شده از حداکثر " + MAX_BOOK_SECTIONS, fontSize = 10.sp, color = Color.Gray)
+                if (sections.isEmpty()) {
+                    Text("هنوز فصلی ثبت نشده است.", fontSize = 11.sp, color = Color.Gray)
+                } else {
+                    sections.forEach { section ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(11.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(start = 5.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = { pageIndex = (section.startPage - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)) },
+                                    enabled = pageCount > 0,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(section.title, color = Ink, fontWeight = FontWeight.SemiBold)
+                                        Text("صفحه " + section.startPage + " تا " + section.endPage, fontSize = 10.sp, color = Forest)
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            context.dataStore.edit { preferences ->
+                                                preferences[sectionKey] = serializeBookSections(
+                                                    parseBookSections(preferences[sectionKey] ?: "").filterNot { it.startPage == section.startPage }
+                                                )
+                                            }
+                                        }
+                                        sectionMessage = "عنوان از فهرست حذف شد."
+                                    }
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "حذف فصل یا درس", tint = Color(0xFFB05B68))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (sectionMessage.isNotBlank()) Text(sectionMessage, fontSize = 10.sp, color = Forest)
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
