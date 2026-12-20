@@ -66,6 +66,7 @@ private val PRACTICE_COUNT = intPreferencesKey("practice_count")
 private val CORRECT_COUNT = intPreferencesKey("correct_count")
 private const val TASK_PREFIX = "task_"
 private const val BOOK_PREFIX = "book_"
+private const val BOOK_SUBJECT_PREFIX = "subject_for_book_"
 private val Forest = Color(0xFF688B78)
 private val Ink = Color(0xFF303A38)
 private val Canvas = Color(0xFFF1F2EF)
@@ -242,6 +243,25 @@ internal fun serializeWeeklyPlan(items: List<WeeklyPlanItem>): String =
             item.day.toString() + "|" + item.time + "|" + encodedTitle
         }
 
+internal data class BookEntry(val filename: String, val title: String, val subject: String)
+
+internal const val UNASSIGNED_BOOK_SUBJECT = "بدون دسته‌بندی"
+internal val bookSubjectNames = listOf(
+    "آموزش قرآن",
+    "هدیه‌های آسمان",
+    "فارسی",
+    "نگارش فارسی",
+    "ریاضی",
+    "علوم تجربی",
+    "مطالعات اجتماعی"
+)
+
+internal fun normalizeBookSubject(value: String): String =
+    if (value in bookSubjectNames) value else UNASSIGNED_BOOK_SUBJECT
+
+internal fun filterBooksBySubject(books: List<BookEntry>, subject: String): List<BookEntry> =
+    if (subject == "همه") books else books.filter { normalizeBookSubject(it.subject) == normalizeBookSubject(subject) }
+
 private data class Lesson(val title:String,val description:String,val icon:String,val questions:List<QuizQuestion>)
 private fun q(prompt:String,choices:String,correct:Int,explanation:String)=QuizQuestion(prompt,choices.split("|"),correct,explanation)
 private fun lesson(title:String,description:String,icon:String,vararg questions:QuizQuestion)=Lesson(title,description,icon,questions.toList())
@@ -378,8 +398,15 @@ private fun GrowthApp(context: Context) {
         date to count
     }
     val books = prefs.asMap().mapNotNull { (key, value) ->
-        if (key.name.startsWith(BOOK_PREFIX) && value is String) key.name.removePrefix(BOOK_PREFIX) to value else null
-    }.sortedBy { it.second }
+        if (key.name.startsWith(BOOK_PREFIX) && value is String) {
+            val filename = key.name.removePrefix(BOOK_PREFIX)
+            BookEntry(
+                filename = filename,
+                title = value,
+                subject = normalizeBookSubject(prefs[stringPreferencesKey(BOOK_SUBJECT_PREFIX + filename)] ?: UNASSIGNED_BOOK_SUBJECT)
+            )
+        } else null
+    }.sortedWith(compareBy<BookEntry> { bookSubjectNames.indexOf(it.subject).let { index -> if (index < 0) bookSubjectNames.size else index } }.thenBy { it.title })
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             bookMessage = "در حال واردسازی فایل..."
@@ -388,7 +415,10 @@ private fun GrowthApp(context: Context) {
             val destination = File(context.filesDir, "books/" + filename)
             val imported = withContext(Dispatchers.IO) { runCatching { copyPdfToPrivateStorage(context, uri, destination) } }
             if (imported.isSuccess) {
-                context.dataStore.edit { it[stringPreferencesKey(BOOK_PREFIX + filename)] = displayName }
+                context.dataStore.edit {
+                    it[stringPreferencesKey(BOOK_PREFIX + filename)] = displayName
+                    it[stringPreferencesKey(BOOK_SUBJECT_PREFIX + filename)] = UNASSIGNED_BOOK_SUBJECT
+                }
                 bookMessage = "کتاب با موفقیت و به‌صورت محلی ذخیره شد."
             } else {
                 destination.delete()
@@ -437,11 +467,30 @@ private fun GrowthApp(context: Context) {
                         books = books,
                         message = bookMessage,
                         onImport = { pdfPicker.launch(arrayOf("application/pdf")) },
-                        onOpen = { selectedBook = it; page = "مطالعه کتاب" },
+                        onOpen = { selectedBook = it.filename to it.title; page = "مطالعه کتاب" },
+                        onSetSubject = { filename, subject ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[stringPreferencesKey(BOOK_SUBJECT_PREFIX + filename)] = normalizeBookSubject(subject)
+                                }
+                            }
+                        },
                         onDelete = { filename ->
                             scope.launch {
-                                withContext(Dispatchers.IO) { File(context.filesDir, "books/" + filename).delete() }
-                                context.dataStore.edit { it.remove(stringPreferencesKey(BOOK_PREFIX + filename)) }
+                                withContext(Dispatchers.IO) {
+                                    val pdfFile = File(context.filesDir, "books/" + filename)
+                                    pdfFile.delete()
+                                    File(pdfFile.parentFile, pdfFile.nameWithoutExtension + "_ocr").deleteRecursively()
+                                }
+                                context.dataStore.edit {
+                                    it.remove(stringPreferencesKey(BOOK_PREFIX + filename))
+                                    it.remove(stringPreferencesKey(BOOK_SUBJECT_PREFIX + filename))
+                                    it.remove(intPreferencesKey("book_last_page_" + File(filename).nameWithoutExtension))
+                                }
+                                if (selectedBook?.first == filename) {
+                                    selectedBook = null
+                                    page = "کتابخانه"
+                                }
                             }
                         },
                         onOfficialSource = {
@@ -639,15 +688,21 @@ private fun copyPdfToPrivateStorage(context: Context, uri: Uri, destination: Fil
 
 @Composable
 private fun BookLibraryPage(
-    books: List<Pair<String, String>>,
+    books: List<BookEntry>,
     message: String,
     onImport: () -> Unit,
-    onOpen: (Pair<String, String>) -> Unit,
+    onOpen: (BookEntry) -> Unit,
+    onSetSubject: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onOfficialSource: () -> Unit
 ) {
+    var selectedFilter by remember { mutableStateOf("همه") }
+    var editingFilename by remember { mutableStateOf<String?>(null) }
+    val visibleBooks = filterBooksBySubject(books, selectedFilter)
+    val filters = listOf("همه", UNASSIGNED_BOOK_SUBJECT) + bookSubjectNames
+
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-        item { SectionTitle("کتابخانه آفلاین", "فایل‌های PDF ذخیره‌شده روی همین گوشی") }
+        item { SectionTitle("کتابخانه آفلاین", "فایل‌های PDF مرتب‌شده بر اساس درس و ذخیره‌شده روی همین گوشی") }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -669,23 +724,81 @@ private fun BookLibraryPage(
                 }
             }
         }
-        if (message.isNotBlank()) item { Text(message, color = Forest, fontSize = 12.sp) }
-        if (books.isEmpty()) item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                Text("هنوز کتابی وارد نشده است. والد می‌تواند PDF کتاب‌ها را از حافظه گوشی انتخاب کند.", Modifier.padding(16.dp), fontSize = 13.sp)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("فیلتر بر اساس درس", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    filters.forEach { filter ->
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            label = { Text(filter, fontSize = 10.sp) }
+                        )
+                    }
+                }
+                Text(visibleBooks.size.toString() + " فایل در این فهرست", fontSize = 10.sp, color = Color.Gray)
             }
         }
-        items(books, key = { it.first }) { book ->
+        if (message.isNotBlank()) item { Text(message, color = Forest, fontSize = 12.sp) }
+        if (visibleBooks.isEmpty()) item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("📘", fontSize = 26.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f).clickable { onOpen(book) }) {
-                        Text(book.second, fontWeight = FontWeight.SemiBold)
-                        Text("مطالعه آفلاین PDF", fontSize = 11.sp, color = Color.Gray)
+                Text(
+                    if (books.isEmpty()) "هنوز کتابی وارد نشده است. والد می‌تواند PDF کتاب‌ها را از حافظه گوشی انتخاب کند."
+                    else "در این دسته‌بندی کتابی وجود ندارد. کتابی را از «همه» انتخاب و درس آن را مشخص کن.",
+                    Modifier.padding(16.dp),
+                    fontSize = 13.sp
+                )
+            }
+        }
+        items(visibleBooks, key = { it.filename }) { book ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("📘", fontSize = 26.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f).clickable { onOpen(book) }) {
+                            Text(book.title, fontWeight = FontWeight.SemiBold, color = Ink)
+                            Text(book.subject, fontSize = 11.sp, color = Forest)
+                            Text("مطالعه آفلاین PDF", fontSize = 10.sp, color = Color.Gray)
+                        }
+                        TextButton(onClick = { onOpen(book) }) { Text("بازکردن") }
+                        IconButton(onClick = { onDelete(book.filename) }) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "حذف کتاب")
+                        }
                     }
-                    TextButton(onClick = { onOpen(book) }) { Text("بازکردن") }
-                    IconButton(onClick = { onDelete(book.first) }) { Icon(Icons.Default.DeleteOutline, contentDescription = "حذف کتاب") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { editingFilename = if (editingFilename == book.filename) null else book.filename }) {
+                            Text(if (editingFilename == book.filename) "بستن انتخاب درس" else "تعیین یا تغییر درس")
+                        }
+                        if (book.subject == UNASSIGNED_BOOK_SUBJECT) {
+                            Text("نیازمند دسته‌بندی", fontSize = 10.sp, color = Color(0xFF9A6B37))
+                        }
+                    }
+                    if (editingFilename == book.filename) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            bookSubjectNames.chunked(2).forEach { rowSubjects ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowSubjects.forEach { subject ->
+                                        FilterChip(
+                                            selected = book.subject == subject,
+                                            onClick = {
+                                                onSetSubject(book.filename, subject)
+                                                editingFilename = null
+                                            },
+                                            label = { Text(subject, fontSize = 10.sp) }
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSetSubject(book.filename, UNASSIGNED_BOOK_SUBJECT)
+                                    editingFilename = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("بدون دسته‌بندی") }
+                        }
+                    }
                 }
             }
         }
