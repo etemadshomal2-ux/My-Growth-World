@@ -289,7 +289,9 @@ private val lessons=listOf(
   q("اگر قولی می‌دهیم، بهتر است چه کنیم؟","آن را فراموش کنیم|به آن عمل کنیم|قول دیگری بدهیم|دیگران را سرزنش کنیم",1,"وفای به قول یعنی تا جایی که می‌توانیم به وعده خود عمل کنیم.")
  )
 )
-private val tasks = listOf("صبحانه و آماده شدن", "مرور کوتاه درس‌ها", "مدرسه یا کلاس آنلاین", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی وسایل فردا و خواب به‌موقع")
+private val tasks = listOf("صبحانه و آماده شدن", "رفتن به مدرسه", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی کیف فردا", "خواب به‌موقع")
+private val onlineTasks = listOf("صبحانه و آماده‌سازی فضای درس", "بررسی اینترنت، شارژ و وسایل", "ورود به کلاس آنلاین", "استراحت چشم و حرکت بین کلاس‌ها", "ناهار و استراحت", "مرور درس‌های آنلاین", "انجام و ارسال تکالیف", "بازی و آماده‌سازی فردا")
+internal fun defaultTasksForMode(mode: String): List<String> = if (mode.equals("آنلاین", ignoreCase = true)) onlineTasks else tasks
 private val weekDayNames = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")
 
 @Composable
@@ -340,20 +342,21 @@ private fun GrowthApp(context: Context) {
         lockTick++
     }
     val today = java.time.LocalDate.now().toString()
-    val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }
-    val scheduleTasks = tasks + customTasks
+    val mode = prefs[SCHOOL_MODE] ?: "حضوری"
+    val defaultTasks = defaultTasksForMode(mode)
+    val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().filter { it !in defaultTasks }
+    val scheduleTasks = defaultTasks + customTasks
     val weeklyPlan = remember(prefs[WEEKLY_PLAN]) { parseWeeklyPlan(prefs[WEEKLY_PLAN] ?: "") }
     val todayWeekday = (java.time.LocalDate.now().dayOfWeek.value + 1) % 7
     val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
     val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
-    val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX + today + "_") && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX + today + "_") }.toSet()
+    val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX + today + "_") && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX + today + "_") }.toSet().intersect(scheduleTasks.toSet())
     val weeklyActivity = (0..6).map { offset ->
         val date = java.time.LocalDate.now().minusDays(offset.toLong()).toString()
         val count = prefs.asMap().count { it.key.name.startsWith(TASK_PREFIX + date + "_") && it.value == true }
         date to count
     }
-    val mode = prefs[SCHOOL_MODE] ?: "حضوری"
     val books = prefs.asMap().mapNotNull { (key, value) ->
         if (key.name.startsWith(BOOK_PREFIX) && value is String) key.name.removePrefix(BOOK_PREFIX) to value else null
     }.sortedBy { it.second }
@@ -438,6 +441,7 @@ private fun GrowthApp(context: Context) {
                         done = done,
                         mode = mode,
                         scheduleTasks = scheduleTasks,
+                        defaultTasks = defaultTasks,
                         weeklyPlan = weeklyPlan,
                         todayWeekday = todayWeekday,
                         onToggle = { task, checked ->
@@ -447,7 +451,7 @@ private fun GrowthApp(context: Context) {
                             scope.launch {
                                 context.dataStore.edit {
                                     val existing = (it[CUSTOM_TASKS] ?: "").split("\n").map { value -> value.trim() }.filter { value -> value.isNotBlank() }
-                                    if (newTask !in tasks && newTask !in existing && existing.size < 20) {
+                                    if (newTask !in defaultTasks && newTask !in existing && existing.size < 20) {
                                         it[CUSTOM_TASKS] = (existing + newTask).joinToString("\n")
                                     }
                                 }
@@ -1034,6 +1038,7 @@ private fun SchedulePage(
     done: Set<String>,
     mode: String,
     scheduleTasks: List<String>,
+    defaultTasks: List<String>,
     weeklyPlan: List<WeeklyPlanItem>,
     todayWeekday: Int,
     onToggle: (String, Boolean) -> Unit,
@@ -1182,7 +1187,7 @@ private fun SchedulePage(
                     Spacer(Modifier.width(8.dp))
                     Text(task, Modifier.weight(1f), fontSize = 13.sp, color = Ink, fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal)
                     if (checked) Icon(Icons.Default.CheckCircle, contentDescription = "انجام شد", tint = Forest)
-                    if (task !in tasks) IconButton(onClick = { onRemoveTask(task) }) {
+                    if (task !in defaultTasks) IconButton(onClick = { onRemoveTask(task) }) {
                         Icon(Icons.Default.DeleteOutline, contentDescription = "حذف فعالیت دلخواه", tint = Color(0xFFB05B68))
                     }
                 }
