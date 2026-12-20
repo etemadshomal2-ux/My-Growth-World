@@ -24,6 +24,11 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Prepare offline Persian OCR model
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          curl --fail --location --retry 3 --retry-delay 2 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata -o app/src/main/assets/tessdata/fas.traineddata
+          test "$(stat -c%s app/src/main/assets/tessdata/fas.traineddata)" -gt 300000
       - name: Run unit tests and build APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
       - name: Upload installable debug APK
