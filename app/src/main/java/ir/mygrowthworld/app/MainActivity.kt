@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal data class QuizQuestion(val prompt:String,val options:List<String>,val correctIndex:Int,val explanation:String)
+internal data class QuizQuestion(val prompt:String,val options:List<String>,val correctIndex:Int,val explanation:String,val hint:String=learningHintForQuestion(prompt))
 internal fun calculateAccuracyPercent(correct:Int,total:Int):Int = if(total<=0) 0 else ((correct.coerceIn(0,total).toFloat()/total)*100).toInt()
 internal fun calculateQuizScore(questions:List<QuizQuestion>,selectedAnswers:List<Int>):Int = questions.indices.count { i -> selectedAnswers.getOrNull(i)==questions[i].correctIndex }
 internal fun splitPersianSpeechText(input: String, maxChunkSize: Int = 3000): List<String> {
@@ -1722,6 +1722,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
  var selected by remember(lesson.title) { mutableIntStateOf(-1) }
  var answerChecked by remember(lesson.title) { mutableStateOf(false) }
  var finished by remember(lesson.title) { mutableStateOf(false) }
+ var hintVisible by remember(lesson.title) { mutableStateOf(false) }
  val answers=remember(lesson.title) { mutableStateListOf<Int>().apply { repeat(questions.size) { add(-1) } } }
  val question=questions[questionIndex]
  val correctCount=calculateQuizScore(questions,answers)
@@ -1752,6 +1753,23 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
        OutlinedButton(onClick={ speech.speak(question.prompt + ". گزینه‌ها: " + question.options.joinToString(". ")) },enabled=speech.available,modifier=Modifier.weight(1f)) { Text("شنیدن سؤال و گزینه‌ها",fontSize=10.sp) }
        OutlinedButton(onClick={ speech.stop() }) { Text("توقف",fontSize=10.sp) }
       }
+      OutlinedButton(
+       onClick={ hintVisible=!hintVisible },
+       modifier=Modifier.fillMaxWidth()
+      ) { Text(if(hintVisible) "بستن راهنمای آوا" else "راهنمایی مرحله‌ای آوا 🌱") }
+      if(hintVisible) {
+       Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF5DF)),shape=RoundedCornerShape(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+         Text("سرنخ آوا؛ اول خودت فکر کن",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Ink)
+         Text(question.hint,fontSize=12.sp,color=Ink)
+         OutlinedButton(
+          onClick={ speech.speak(question.hint) },
+          enabled=speech.available,
+          modifier=Modifier.fillMaxWidth()
+         ) { Text("شنیدن سرنخ آوا") }
+        }
+       }
+      }
       question.options.forEachIndexed { index,option ->
        val isCorrect=answerChecked && index==question.correctIndex
        val isWrong=answerChecked && index==selected && selected!=question.correctIndex
@@ -1780,7 +1798,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
        }
        Button(onClick={
         if(questionIndex==questions.lastIndex) finished=true
-        else { questionIndex++; selected=-1; answerChecked=false }
+        else { questionIndex++; selected=-1; answerChecked=false; hintVisible=false }
        },modifier=Modifier.fillMaxWidth()) { Text(if(questionIndex==questions.lastIndex) "دیدن نتیجه جلسه" else "سؤال بعدی") }
       } else {
        Button(onClick={ answers[questionIndex]=selected; answerChecked=true },enabled=selected>=0,modifier=Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
@@ -1813,6 +1831,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
         Text("${index+1}. ${if(isCorrect) "✓" else "•"} ${item.prompt}",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=Ink)
         if(!isCorrect) {
          Text("پاسخ درست: ${item.options[item.correctIndex]}",fontSize=11.sp,color=Forest)
+         Text("سرنخ آوا: " + item.hint,fontSize=10.sp,color=Forest)
          Text(item.explanation,fontSize=10.sp,color=Color.Gray)
         }
        }
@@ -1825,7 +1844,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
     Button(onClick={ onFinish(correctCount,questions.size) },modifier=Modifier.fillMaxWidth()) { Text("ثبت نتیجه و بازگشت به درس‌ها") }
     OutlinedButton(onClick={
      answers.indices.forEach { answers[it]=-1 }
-     questionIndex=0; selected=-1; answerChecked=false; finished=false
+     questionIndex=0; selected=-1; answerChecked=false; finished=false; hintVisible=false
     },modifier=Modifier.fillMaxWidth()) { Text("یک بار دیگر تمرین می‌کنم") }
    }
   }
