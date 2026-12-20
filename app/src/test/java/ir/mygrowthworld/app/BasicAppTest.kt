@@ -757,15 +757,29 @@ class BasicAppTest {
     fun weeklyReminderMovesPastOrEqualEventsToNextWeek() {
         val zone = ZoneId.of("Europe/Berlin")
         val now = ZonedDateTime.of(2026, 12, 23, 14, 0, 0, 0, zone)
-        val items = listOf(
-            WeeklyPlanItem(4, "14:00", "همین لحظه"),
-            WeeklyPlanItem(4, "13:59", "گذشته")
+
+        val equalTimeEvent = nextWeeklyReminder(
+            listOf(WeeklyPlanItem(4, "14:00", "همین لحظه")),
+            now
+        )
+        assertEquals("همین لحظه", equalTimeEvent?.item?.title)
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 30, 14, 0, 0, 0, zone),
+            equalTimeEvent?.scheduledAt
         )
 
-        val next = nextWeeklyReminder(items, now)
-
-        assertEquals("همین لحظه", next?.item?.title)
-        assertEquals(ZonedDateTime.of(2026, 12, 30, 14, 0, 0, 0, zone), next?.scheduledAt)
+        val nearestPastEvent = nextWeeklyReminder(
+            listOf(
+                WeeklyPlanItem(4, "14:00", "همین لحظه"),
+                WeeklyPlanItem(4, "13:59", "گذشته")
+            ),
+            now
+        )
+        assertEquals("گذشته", nearestPastEvent?.item?.title)
+        assertEquals(
+            ZonedDateTime.of(2026, 12, 30, 13, 59, 0, 0, zone),
+            nearestPastEvent?.scheduledAt
+        )
     }
 
     @Test
