@@ -14,6 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -72,6 +75,7 @@ private val tasks = listOf("صبحانه و آماده شدن", "مرور کوت
 @Composable
 private fun GrowthApp(context: Context) {
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val prefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
     var page by remember { mutableStateOf("خانه") }
     var unlocked by remember { mutableStateOf(false) }
@@ -80,6 +84,18 @@ private fun GrowthApp(context: Context) {
     var confirm by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && page == "والدین") {
+                unlocked = false
+                page = "خانه"
+                pin = ""
+                confirm = ""
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var lockTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(prefs[LOCK_UNTIL]) {
         val remaining = (prefs[LOCK_UNTIL] ?: 0L) - System.currentTimeMillis()
