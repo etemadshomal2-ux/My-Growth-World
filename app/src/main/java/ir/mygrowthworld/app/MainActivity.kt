@@ -250,6 +250,51 @@ internal data class BookBookmark(val page: Int, val title: String)
 
 internal data class BookSection(val startPage: Int, val endPage: Int, val title: String)
 
+internal data class BookSectionMetadata(
+    val startPage: Int,
+    val learningGoal: String,
+    val parentNote: String
+)
+
+internal fun parseBookSectionMetadata(serialized: String): List<BookSectionMetadata> =
+    serialized.lineSequence().take(MAX_BOOK_SECTIONS).mapNotNull { line ->
+        val parts = line.split('|', limit = 3)
+        if (parts.size != 3) return@mapNotNull null
+        val page = parts[0].toIntOrNull() ?: return@mapNotNull null
+        if (page < 1) return@mapNotNull null
+        val goal = runCatching { String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8).trim() }.getOrNull()
+            ?: return@mapNotNull null
+        val note = runCatching { String(Base64.getUrlDecoder().decode(parts[2]), Charsets.UTF_8).trim() }.getOrNull()
+            ?: return@mapNotNull null
+        if (goal.length > 100 || note.length > 500 || (goal.isBlank() && note.isBlank())) return@mapNotNull null
+        BookSectionMetadata(page, goal, note)
+    }.distinctBy { it.startPage }.sortedBy { it.startPage }.toList()
+
+internal fun upsertBookSectionMetadata(
+    entries: List<BookSectionMetadata>,
+    entry: BookSectionMetadata
+): List<BookSectionMetadata> {
+    if (entry.startPage < 1 || entry.learningGoal.length > 100 || entry.parentNote.length > 500) return entries
+    val current = entries.filterNot { it.startPage == entry.startPage }
+    if (entry.learningGoal.isBlank() && entry.parentNote.isBlank()) return current.sortedBy { it.startPage }
+    if (current.size >= MAX_BOOK_SECTIONS) return current.sortedBy { it.startPage }
+    return (current + entry.copy(learningGoal = entry.learningGoal.trim(), parentNote = entry.parentNote.trim()))
+        .distinctBy { it.startPage }
+        .sortedBy { it.startPage }
+}
+
+internal fun serializeBookSectionMetadata(entries: List<BookSectionMetadata>): String =
+    entries.asSequence()
+        .filter { it.startPage >= 1 && it.learningGoal.length <= 100 && it.parentNote.length <= 500 && (it.learningGoal.isNotBlank() || it.parentNote.isNotBlank()) }
+        .distinctBy { it.startPage }
+        .take(MAX_BOOK_SECTIONS)
+        .sortedBy { it.startPage }
+        .joinToString("\n") { entry ->
+            val goal = Base64.getUrlEncoder().withoutPadding().encodeToString(entry.learningGoal.trim().toByteArray(Charsets.UTF_8))
+            val note = Base64.getUrlEncoder().withoutPadding().encodeToString(entry.parentNote.trim().toByteArray(Charsets.UTF_8))
+            entry.startPage.toString() + "|" + goal + "|" + note
+        }
+
 internal const val MAX_BOOK_SECTIONS = 100
 
 internal fun parseBookSections(serialized: String): List<BookSection> =
