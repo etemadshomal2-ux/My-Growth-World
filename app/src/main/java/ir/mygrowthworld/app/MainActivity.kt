@@ -511,118 +511,89 @@ private fun createClozeDrafts(text: String): List<Pair<String, String>> {
         .take(3)
 }
 
+
 @Composable
 private fun HomePage(done: Int, onLesson: (Lesson) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(24.dp)) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("سلام قهرمان کوچولو! 💜", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text("من آوا هستم؛ با آرامش و کنجکاوی یاد می‌گیریم.", fontSize = 13.sp)
-                        Text("برنامه امروز: " + done + " از " + tasks.size + " فعالیت", color = Forest, fontSize = 13.sp)
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(26.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("سلام قهرمان کوچولو 🌷", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                            Text("آوا امروز هم کنار توست؛ آرام و قدم‌به‌قدم.", fontSize = 12.sp, color = Ink)
+                        }
+                        Text("🧸", fontSize = 42.sp)
                     }
-                    Text("🧸", fontSize = 46.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("قدم‌های امروز", fontSize = 11.sp, color = Ink)
+                            Text("$done از " + tasks.size + " فعالیت", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Forest)
+                        }
+                        CircularProgressIndicator(progress = { (done.toFloat() / tasks.size).coerceIn(0f, 1f) }, color = Forest, trackColor = Color(0xFFD4DED7), strokeWidth = 7.dp, modifier = Modifier.size(48.dp))
+                    }
                 }
             }
         }
-        item { SectionTitle("درس‌های امروز", "پایه چهارم ابتدایی") }
-        items(lessons.take(4)) { LessonCard(it) { onLesson(it) } }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(20.dp)) {
-                Text("بین درس‌ها استراحت کن، آب بنوش و کمی بازی و تحرک داشته باش. 🌸", Modifier.padding(16.dp), fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                QuickInfoCard("📚", "۷ حوزه درسی", "یادگیری و تمرین", Modifier.weight(1f))
+                QuickInfoCard("🌼", "همراه آوا", "قدم‌به‌قدم", Modifier.weight(1f))
             }
+        }
+        item { SectionTitle("از کجا شروع کنیم؟", "یک درس را انتخاب کن و با حوصله پیش برو") }
+        items(lessons) { LessonCard(it) { onLesson(it) } }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
+                Text("بعد از هر بخش کمی استراحت کن، آب بنوش و بازی و تحرک را فراموش نکن. 🌸", Modifier.padding(15.dp), fontSize = 12.sp, color = Ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickInfoCard(icon: String, title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(icon, fontSize = 22.sp)
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text(subtitle, fontSize = 10.sp, color = Forest)
         }
     }
 }
 
 @Composable
 private fun LessonsPage(onSelect: (Lesson) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { SectionTitle("کتابخانه یادگیری", "فعالیت‌های آفلاین نمونه برای پایه چهارم") }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 18.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(21.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("جعبه یادگیری آوا ✨", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Ink)
+                    Text("درس موردنظرت را انتخاب کن. تمرین‌های فعلی نمونه‌اند و جایگزین محتوای کامل کتاب‌ها نیستند.", fontSize = 12.sp, color = Ink)
+                }
+            }
+        }
         items(lessons) { LessonCard(it) { onSelect(it) } }
-        item { Text("این فعالیت‌ها نمونه‌اند و جایگزین متن کتاب رسمی یا آموزش معلم نیستند.", color = Color.Gray, fontSize = 11.sp) }
     }
 }
 
 @Composable
 private fun LessonCard(item: Lesson, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(item.icon, fontSize = 28.sp); Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.title, fontWeight = FontWeight.Bold, color = Ink)
-                Text(item.description, fontSize = 12.sp, color = Color.Gray)
+        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(14.dp)) {
+                Text(item.icon, Modifier.padding(11.dp), fontSize = 25.sp)
             }
-            Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = Forest)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.title, fontWeight = FontWeight.Bold, color = Ink, fontSize = 14.sp)
+                Text(item.description, fontSize = 11.sp, color = Color.Gray)
+                Text("تمرین کوتاه · آفلاین", fontSize = 10.sp, color = Forest)
+            }
+            Icon(Icons.Default.ChevronLeft, contentDescription = "ورود به درس", tint = Forest)
         }
     }
 }
-
-@Composable
-private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boolean) -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-        item { SectionTitle("برنامه روزانه من", "برنامه منعطف با همراهی والدین") }
-        item { Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.padding(14.dp)) {
-                Text("نوع مدرسه: " + mode, fontWeight = FontWeight.Bold)
-                Text("زمان دقیق کلاس‌ها باید توسط والدین با برنامه واقعی مدرسه هماهنگ شود.", fontSize = 12.sp)
-            }
-        } }
-        items(tasks) { task ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { onToggle(task, task !in done) }.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(task in done, { onToggle(task, it) })
-                    Text(task, Modifier.weight(1f), fontSize = 13.sp)
-                    if (task in done) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Forest)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PracticePage(item: Lesson, onDone: (Boolean) -> Unit) {
-    var selected by remember(item.title) { mutableIntStateOf(-1) }
-    var checked by remember(item.title) { mutableStateOf(false) }
-    val correct = selected == item.quiz.correctIndex
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle("آزمون کوتاه با آوا", item.title)
-        Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("🌼 با حوصله فکر کن و یک پاسخ را انتخاب کن.", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                Text(item.quiz.prompt, fontSize = 15.sp)
-            }
-        }
-        item.quiz.options.forEachIndexed { index, option ->
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable { selected = index; checked = false },
-                colors = CardDefaults.cardColors(containerColor = if (selected == index) Rose else Color.White),
-                shape = RoundedCornerShape(15.dp)
-            ) {
-                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = selected == index, onClick = { selected = index; checked = false })
-                    Text(option, Modifier.weight(1f), fontSize = 14.sp)
-                }
-            }
-        }
-        Button(onClick = { checked = true }, enabled = selected >= 0, modifier = Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
-        if (checked) {
-            Card(colors = CardDefaults.cardColors(containerColor = if (correct) Color(0xFFE4F1E8) else Rose), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(if (correct) "آفرین! پاسخ درست است 🌟" else "اشکالی ندارد؛ با هم یاد می‌گیریم 🌷", fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(5.dp))
-                    Text(item.quiz.explanation, fontSize = 13.sp)
-                    if (!correct) Text("پاسخ درست: " + item.quiz.options[item.quiz.correctIndex], fontSize = 12.sp, color = Forest)
-                }
-            }
-            Button(onClick = { onDone(correct) }, modifier = Modifier.fillMaxWidth()) { Text("ثبت نتیجه و ادامه") }
-        }
-        Text("این سؤال تمرین آموزشی تألیفی است و ادعا نمی‌شود عین سؤال کتاب رسمی باشد.", color = Color.Gray, fontSize = 11.sp)
-    }
-}
-
 @Composable
 private fun PinSetupPage(pin: String, onPin: (String) -> Unit, confirm: String, onConfirm: (String) -> Unit, message: String, busy: Boolean, onSave: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -647,75 +618,173 @@ private fun PinLoginPage(pin: String, onPin: (String) -> Unit, message: String, 
     }
 }
 
+
 @Composable
 private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-        item { SectionTitle("پنل والدین", "مدیریت همراهی آموزشی کودک") }
+    var tab by remember { mutableStateOf("نمای کلی") }
+    val accuracy = if (practiceCount > 0) correctCount.toFloat() / practiceCount else 0f
+    val maxActivity = weeklyActivity.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(top = 3.dp, bottom = 20.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("نوع آموزش", fontWeight = FontWeight.Bold)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("حضوری", "آنلاین").forEachIndexed { index, value ->
-                            SegmentedButton(selected = mode == value, onClick = { onMode(value) }, shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(value) }
-                        }
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(23.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("داشبورد والدین", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("همراهی آگاهانه با مسیر رشد کودک", fontSize = 11.sp, color = Forest)
+                        Text("داده‌ها از فعالیت‌های ثبت‌شده روی همین دستگاه هستند.", fontSize = 10.sp, color = Ink)
                     }
-                    Text("این انتخاب ثبت می‌شود؛ اتصال خودکار به سامانه مدرسه در این نسخه وجود ندارد.", color = Color.Gray, fontSize = 11.sp)
+                    Text("👨‍👩‍👧", fontSize = 34.sp)
                 }
             }
         }
-        item { MetricCard("فعالیت‌های تکمیل‌شده امروز", completed.toString()) }
-        item { MetricCard("تمرین‌های ثبت‌شده", practiceCount.toString()) }
-        item { MetricCard("پاسخ‌های درست", correctCount.toString()) }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("گزارش فعالیت هفت روز اخیر", fontWeight = FontWeight.Bold)
-                    weeklyActivity.forEachIndexed { index, item ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("نمای کلی", "گزارش", "تنظیمات").forEach { label ->
+                    val active = tab == label
+                    Card(Modifier.weight(1f).clickable { tab = label }, colors = CardDefaults.cardColors(containerColor = if (active) Forest else Color.White), shape = RoundedCornerShape(12.dp)) {
+                        Text(label, Modifier.fillMaxWidth().padding(vertical = 11.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (active) Color.White else Ink)
+                    }
+                }
+            }
+        }
+        if (tab == "نمای کلی") {
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ParentMetric("فعالیت امروز", completed.toString(), "✓", Modifier.weight(1f))
+                    ParentMetric("کل تمرین‌ها", practiceCount.toString(), "✎", Modifier.weight(1f))
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("وضعیت تمرین‌ها", fontWeight = FontWeight.Bold, color = Ink)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (index == 0) "امروز" else item.first, fontSize = 12.sp)
-                            Text(item.second.toString() + " فعالیت", fontSize = 12.sp, color = Forest)
+                            Text("پاسخ درست ثبت‌شده", fontSize = 12.sp, color = Color.Gray)
+                            Text("$correctCount از $practiceCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Forest)
                         }
+                        LinearProgressIndicator(progress = { accuracy }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Forest, trackColor = Color(0xFFE8ECE9))
+                        Text(if (practiceCount == 0) "هنوز تمرینی ثبت نشده است." else "درستی پاسخ‌ها: " + (accuracy * 100).toInt() + "٪", fontSize = 11.sp, color = Color.Gray)
+                        Text("این شاخص به‌تنهایی معیار تسلط درسی نیست.", fontSize = 10.sp, color = Color.Gray)
                     }
-                    Text("این گزارش فقط فعالیت‌هایی را می‌شمارد که در برنامه روزانه علامت زده شده‌اند؛ ارزیابی کیفی یادگیری نیست.", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("تنظیم سریع آموزش", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("حالت فعلی: $mode", fontSize = 12.sp, color = Ink)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("حضوری", "آنلاین").forEach { value -> FilterChip(selected = mode == value, onClick = { onMode(value) }, label = { Text(value) }) }
+                        }
+                        Text("این انتخاب برای شخصی‌سازی برنامه است و اتصال به سامانه مدرسه ایجاد نمی‌کند.", fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("دسترسی‌های والدین", fontWeight = FontWeight.Bold, color = Ink)
+                        ParentActionRow("🔐", "تغییر رمز والدین", "به‌روزرسانی قفل اختصاصی", onChangePin)
+                        Divider(color = Color(0xFFEDEFEA))
+                        ParentActionRow("🔒", "قفل پنل والدین", "بازگشت امن به فضای کودک", onLock)
+                    }
+                }
+            }
+        } else if (tab == "گزارش") {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                        Text("فعالیت هفت روز اخیر", fontWeight = FontWeight.Bold, color = Ink)
+                        weeklyActivity.forEachIndexed { index, item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(if (index == 0) "امروز" else item.first, fontSize = 11.sp, color = Ink)
+                                    Text(item.second.toString() + " فعالیت", fontSize = 11.sp, color = Forest, fontWeight = FontWeight.SemiBold)
+                                }
+                                LinearProgressIndicator(progress = { item.second.toFloat() / maxActivity }, modifier = Modifier.fillMaxWidth().height(7.dp), color = Forest, trackColor = Color(0xFFE9EEEA))
+                            }
+                        }
+                        Text("نمودار تعداد فعالیت‌های علامت‌خورده را نشان می‌دهد، نه نمره یا کیفیت یادگیری.", fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("محدودیت گزارش فعلی", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("تحلیل تسلط فصل‌به‌فصل، روند نقاط ضعف و زمان واقعی مطالعه تا تکمیل بانک سؤال استاندارد و ثبت زمان دقیق ارائه نمی‌شود.", fontSize = 11.sp, color = Ink)
+                    }
+                }
+            }
+        } else {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("امنیت و حریم خصوصی", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("اطلاعات آموزشی فعلی روی دستگاه ذخیره می‌شود؛ حساب ابری یا همگام‌سازی سرور در این نسخه وجود ندارد.", fontSize = 11.sp, color = Color.Gray)
+                        ParentActionRow("🔑", "تغییر رمز والدین", "رمز شش‌رقمی اختصاصی", onChangePin)
+                        Divider(color = Color(0xFFEDEFEA))
+                        ParentActionRow("🚪", "خروج و قفل پنل", "بستن دسترسی والدین", onLock)
+                    }
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("وضعیت امکانات برنامه", fontWeight = FontWeight.Bold, color = Ink)
+                        ParentStatus("کتابخانه PDF و OCR فارسی", "فعال؛ خروجی OCR نیازمند بازبینی والد")
+                        ParentStatus("تمرین‌های نمونه", "فعال؛ بانک جامع رسمی هنوز تکمیل نشده")
+                        ParentStatus("صدای فارسی آفلاین", "در این نسخه پیاده‌سازی نشده")
+                        ParentStatus("مربی هوشمند مکالمه‌ای", "در این نسخه پیاده‌سازی نشده")
+                        ParentStatus("گزارش تحلیلی تسلط", "در حال تکمیل؛ آمار فعلی محدود است")
+                    }
                 }
             }
         }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("حریم خصوصی", fontWeight = FontWeight.Bold)
-                    Text("اطلاعات برنامه روی دستگاه ذخیره می‌شود. برنامه مجوز اینترنت درخواست نمی‌کند.", fontSize = 12.sp, color = Color.Gray)
-                    OutlinedButton(onClick = onChangePin, modifier = Modifier.fillMaxWidth()) { Text("تغییر رمز والدین") }
-                    Button(onClick = onLock, modifier = Modifier.fillMaxWidth()) { Text("قفل پنل والدین") }
-                }
-            }
+    }
+}
+
+@Composable
+private fun ParentMetric(title: String, value: String, icon: String, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(icon, fontSize = 20.sp)
+            Text(value, fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Forest)
+            Text(title, fontSize = 10.sp, color = Color.Gray)
         }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.padding(15.dp)) {
-                    Text("محدودیت‌های نسخه", fontWeight = FontWeight.Bold)
-                    Text("OCR فارسی برای استخراج متن صفحه‌های PDF و پیشنهاد تمرین جای‌خالی فعال است؛ خروجی OCR و تمرین‌های پیشنهادی باید توسط والد بازبینی شوند. بانک محتوای تأییدشده، تحلیل مفهومی دقیق، تشخیص خودکار درس/فصل و ارزیابی تطبیقی چندجلسه‌ای هنوز تکمیل نشده‌اند.", fontSize = 12.sp)
-                }
-            }
+    }
+}
+
+@Composable
+private fun ParentActionRow(icon: String, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(icon, fontSize = 22.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Ink)
+            Text(subtitle, fontSize = 10.sp, color = Color.Gray)
         }
+        Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = Forest)
+    }
+}
+
+@Composable
+private fun ParentStatus(title: String, status: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+        Text(status, fontSize = 10.sp, color = Color.Gray)
     }
 }
 
 @Composable
 private fun MetricCard(title: String, value: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 13.sp)
-            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Forest)
-        }
-    }
+    ParentMetric(title, value, "•", Modifier.fillMaxWidth())
 }
 
 @Composable
 private fun SectionTitle(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Text(subtitle, fontSize = 12.sp, color = Forest)
+        Text(subtitle, fontSize = 11.sp, color = Forest)
     }
 }
