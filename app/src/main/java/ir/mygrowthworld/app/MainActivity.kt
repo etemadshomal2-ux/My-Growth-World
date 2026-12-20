@@ -534,26 +534,24 @@ private fun GrowthApp(context: Context) {
                 }
             }
 
-            fun collectActiveSeconds(nowElapsedRealtime: Long): Long {
+            suspend fun collectAndSaveActiveTime(nowElapsedRealtime: Long, forceFlush: Boolean = false) {
                 val elapsedMillis = (nowElapsedRealtime - lastElapsedRealtime).coerceAtLeast(0L)
                 val idleAtIntervalStart = (lastElapsedRealtime - lastUserInteractionElapsed).coerceAtLeast(0L)
                 val activeMillis = calculateActiveStudyMillis(elapsedMillis, idleAtIntervalStart)
+                pendingSeconds += activeMillis / 1_000L
                 lastElapsedRealtime = nowElapsedRealtime
-                return activeMillis / 1_000L
+                if (forceFlush || pendingSeconds >= 15L || activeMillis < elapsedMillis) {
+                    flushStudyTime()
+                }
             }
 
             try {
                 while (true) {
                     delay(5_000L)
-                    val nowElapsedRealtime = SystemClock.elapsedRealtime()
-                    pendingSeconds += collectActiveSeconds(nowElapsedRealtime)
-                    flushStudyTimeIfReady@ run {
-                        if (pendingSeconds >= 15L) scope.launch { flushStudyTime() }
-                    }
+                    collectAndSaveActiveTime(SystemClock.elapsedRealtime())
                 }
             } finally {
-                pendingSeconds += collectActiveSeconds(SystemClock.elapsedRealtime())
-                flushStudyTime()
+                collectAndSaveActiveTime(SystemClock.elapsedRealtime(), forceFlush = true)
             }
         }
     }
