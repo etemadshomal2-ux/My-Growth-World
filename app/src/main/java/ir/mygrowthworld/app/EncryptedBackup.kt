@@ -224,9 +224,7 @@ internal fun writeEncryptedBackup(
 
     output.write(header)
     output.flush()
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-    cipher.updateAAD(header)
+    val cipher = createBackupCipher(Cipher.ENCRYPT_MODE, password, salt, iv, header)
     val encrypted = CipherOutputStream(BufferedOutputStream(output), cipher)
     ZipOutputStream(encrypted).use { zip ->
         zip.putNextEntry(ZipEntry("manifest.txt"))
@@ -396,14 +394,14 @@ private fun collectBackupFiles(root: File): List<File> {
     return result.sortedBy { it.relativeTo(root).invariantSeparatorsPath }
 }
 
-private fun isSafeZipEntryName(value: String): Boolean {
+internal fun isSafeZipEntryName(value: String): Boolean {
     if (value.isBlank() || value.startsWith('/') || value.contains('\\') || value.contains(':')) return false
     if (value == "manifest.txt" || value == "preferences.bin") return true
     if (!value.startsWith("books/")) return false
     return isSafeBackupPath(value.removePrefix("books/"))
 }
 
-private fun isSafeBackupPath(value: String): Boolean {
+internal fun isSafeBackupPath(value: String): Boolean {
     if (value.isBlank() || value.startsWith('/') || value.contains('\\') || value.contains(':')) return false
     val parts = value.split('/')
     return parts.all { it.isNotBlank() && it != "." && it != ".." }
@@ -436,10 +434,7 @@ private fun decryptToFile(input: InputStream, destination: File, password: CharA
     if (iterations != KDF_ITERATIONS) throw IOException("پارامتر امنیتی فایل پشتیبان معتبر نیست.")
     val salt = ByteArray(SALT_LENGTH).also(headerInput::readFully)
     val iv = ByteArray(IV_LENGTH).also(headerInput::readFully)
-    val key = deriveBackupKey(password, salt)
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-    cipher.updateAAD(header)
+    val cipher = createBackupCipher(Cipher.DECRYPT_MODE, password, salt, iv, header)
     val encrypted = CipherInputStream(data, cipher)
     var total = 0L
     FileOutputStream(destination).use { output ->
@@ -454,6 +449,21 @@ private fun decryptToFile(input: InputStream, destination: File, password: CharA
             }
         }
     }
+}
+
+internal fun createBackupCipher(
+    mode: Int,
+    password: CharArray,
+    salt: ByteArray,
+    iv: ByteArray,
+    authenticatedHeader: ByteArray
+): Cipher {
+    if (salt.size != SALT_LENGTH || iv.size != IV_LENGTH) throw IOException("پارامترهای رمزنگاری پشتیبان معتبر نیستند.")
+    if (!validateBackupPassword(password)) throw IOException("گذرواژه پشتیبان معتبر نیست.")
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(mode, deriveBackupKey(password, salt), GCMParameterSpec(GCM_TAG_BITS, iv))
+    cipher.updateAAD(authenticatedHeader)
+    return cipher
 }
 
 private fun deriveBackupKey(password: CharArray, salt: ByteArray): SecretKeySpec {
