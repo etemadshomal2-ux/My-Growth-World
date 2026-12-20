@@ -170,12 +170,18 @@ private fun GrowthApp(context: Context) {
             }
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("دنیای رشد من", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Text("هر روز یک قدم به سوی رشد 🌷", fontSize = 12.sp, color = Forest)
+                Card(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 9.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(12.dp)) {
+                            Text("🌱", Modifier.padding(horizontal = 10.dp, vertical = 7.dp), fontSize = 23.sp)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("دنیای رشد من", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                            Text("هر روز یک قدم به سوی رشد", fontSize = 10.sp, color = Forest)
+                        }
+                        Text("آوا 🌼", color = Forest, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
-                    Text("آوا 🌼", color = Ink, fontWeight = FontWeight.SemiBold)
                 }
                 when (page) {
                     "خانه" -> HomePage(done.size) { lesson = it; page = "تمرین" }
