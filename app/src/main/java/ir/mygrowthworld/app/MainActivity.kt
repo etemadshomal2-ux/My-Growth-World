@@ -1,10 +1,19 @@
 package ir.mygrowthworld.app
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +29,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -31,6 +42,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
 import java.security.SecureRandom
@@ -46,6 +60,7 @@ private val SCHOOL_MODE = stringPreferencesKey("school_mode")
 private val PRACTICE_COUNT = intPreferencesKey("practice_count")
 private val CORRECT_COUNT = intPreferencesKey("correct_count")
 private const val TASK_PREFIX = "task_"
+private const val BOOK_PREFIX = "book_"
 private val Forest = Color(0xFF688B78)
 private val Ink = Color(0xFF303A38)
 private val Canvas = Color(0xFFF1F2EF)
@@ -80,6 +95,8 @@ private fun GrowthApp(context: Context) {
     var page by remember { mutableStateOf("خانه") }
     var unlocked by remember { mutableStateOf(false) }
     var lesson by remember { mutableStateOf(lessons.first()) }
+    var selectedBook by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var bookMessage by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -108,11 +125,30 @@ private fun GrowthApp(context: Context) {
     val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
     val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX + today + "_") && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX + today + "_") }.toSet()
     val mode = prefs[SCHOOL_MODE] ?: "حضوری"
+    val books = prefs.asMap().mapNotNull { (key, value) ->
+        if (key.name.startsWith(BOOK_PREFIX) && value is String) key.name.removePrefix(BOOK_PREFIX) to value else null
+    }.sortedBy { it.second }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            bookMessage = "در حال واردسازی فایل..."
+            val displayName = withContext(Dispatchers.IO) { getPdfDisplayName(context, uri) }
+            val filename = "book_" + System.currentTimeMillis() + ".pdf"
+            val destination = File(context.filesDir, "books/" + filename)
+            val imported = withContext(Dispatchers.IO) { runCatching { copyPdfToPrivateStorage(context, uri, destination) } }
+            if (imported.isSuccess) {
+                context.dataStore.edit { it[stringPreferencesKey(BOOK_PREFIX + filename)] = displayName }
+                bookMessage = "کتاب با موفقیت و به‌صورت محلی ذخیره شد."
+            } else {
+                destination.delete()
+                bookMessage = imported.exceptionOrNull()?.message ?: "واردسازی PDF انجام نشد."
+            }
+        }
+    }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Forest, background = Canvas, surface = Color.White, onSurface = Ink)) {
         Scaffold(containerColor = Canvas, bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                listOf("خانه", "درس‌ها", "برنامه", "والدین").forEach { item ->
+                listOf("خانه", "درس‌ها", "کتاب‌ها", "برنامه", "والدین").forEach { item ->
                     NavigationBarItem(
                         selected = page == item || (item == "والدین" && page.startsWith("والدین")),
                         onClick = {
@@ -120,9 +156,9 @@ private fun GrowthApp(context: Context) {
                                 unlocked = false
                                 page = if (hasPin) "والدین-ورود" else "والدین-راه‌اندازی"
                                 pin = ""; confirm = ""; message = ""
-                            } else page = item
+                            } else page = if (item == "کتاب‌ها") "کتابخانه" else item
                         },
-                        icon = { Icon(when (item) { "خانه" -> Icons.Default.Home; "درس‌ها" -> Icons.Default.MenuBook; "برنامه" -> Icons.Default.CalendarMonth; else -> Icons.Default.FamilyRestroom }, contentDescription = item) },
+                        icon = { Icon(when (item) { "خانه" -> Icons.Default.Home; "درس‌ها" -> Icons.Default.MenuBook; "کتاب‌ها" -> Icons.Default.Book; "برنامه" -> Icons.Default.CalendarMonth; else -> Icons.Default.FamilyRestroom }, contentDescription = item) },
                         label = { Text(item, fontSize = 11.sp) }
                     )
                 }
@@ -139,6 +175,28 @@ private fun GrowthApp(context: Context) {
                 when (page) {
                     "خانه" -> HomePage(done.size) { lesson = it; page = "تمرین" }
                     "درس‌ها" -> LessonsPage { lesson = it; page = "تمرین" }
+                    "کتابخانه" -> BookLibraryPage(
+                        books = books,
+                        message = bookMessage,
+                        onImport = { pdfPicker.launch(arrayOf("application/pdf")) },
+                        onOpen = { selectedBook = it; page = "مطالعه کتاب" },
+                        onDelete = { filename ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) { File(context.filesDir, "books/" + filename).delete() }
+                                context.dataStore.edit { it.remove(stringPreferencesKey(BOOK_PREFIX + filename)) }
+                            }
+                        },
+                        onOfficialSource = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chap.sch.ir")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    )
+                    "مطالعه کتاب" -> selectedBook?.let { book ->
+                        PdfReaderPage(
+                            file = File(context.filesDir, "books/" + book.first),
+                            title = book.second,
+                            onBack = { selectedBook = null; page = "کتابخانه" }
+                        )
+                    } ?: run { page = "کتابخانه" }
                     "برنامه" -> SchedulePage(done, mode) { task, checked ->
                         scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
                     }
@@ -219,6 +277,144 @@ internal object PinSecurity {
         val spec = PBEKeySpec(pin.toCharArray(), salt, ITERATIONS, 256)
         return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
         finally { spec.clearPassword() }
+    }
+}
+
+private fun getPdfDisplayName(context: Context, uri: Uri): String {
+    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+    return name?.take(120)?.ifBlank { null } ?: "کتاب واردشده.pdf"
+}
+
+private fun copyPdfToPrivateStorage(context: Context, uri: Uri, destination: File) {
+    destination.parentFile?.mkdirs()
+    val input = context.contentResolver.openInputStream(uri) ?: throw IOException("فایل انتخاب‌شده قابل خواندن نیست.")
+    input.use { source ->
+        val header = ByteArray(5)
+        var headerCount = 0
+        while (headerCount < header.size) {
+            val read = source.read(header, headerCount, header.size - headerCount)
+            if (read <= 0) break
+            headerCount += read
+        }
+        if (headerCount != 5 || !header.contentEquals("%PDF-".toByteArray(Charsets.US_ASCII))) {
+            throw IOException("فایل انتخاب‌شده PDF معتبر نیست.")
+        }
+        FileOutputStream(destination).use { output ->
+            output.write(header)
+            var total = header.size.toLong()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = source.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > 100L * 1024L * 1024L) throw IOException("حجم PDF بیشتر از سقف ۱۰۰ مگابایت است.")
+                output.write(buffer, 0, count)
+            }
+            output.flush()
+        }
+    }
+}
+
+@Composable
+private fun BookLibraryPage(
+    books: List<Pair<String, String>>,
+    message: String,
+    onImport: () -> Unit,
+    onOpen: (Pair<String, String>) -> Unit,
+    onDelete: (String) -> Unit,
+    onOfficialSource: () -> Unit
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+        item { SectionTitle("کتابخانه آفلاین", "فایل‌های PDF ذخیره‌شده روی همین گوشی") }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("کتاب‌های رسمی پایه چهارم را از منبع رسمی دریافت کن و سپس اینجا وارد کن.", fontSize = 13.sp)
+                    Button(onClick = onOfficialSource, modifier = Modifier.fillMaxWidth()) { Text("رفتن به پایگاه رسمی کتاب‌های درسی") }
+                    OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("انتخاب و واردسازی PDF از گوشی") }
+                    Text("فایل‌ها در حافظه خصوصی برنامه ذخیره می‌شوند و برای مطالعه بعدی به اینترنت نیاز ندارند.", fontSize = 11.sp, color = Color.Gray)
+                }
+            }
+        }
+        if (message.isNotBlank()) item { Text(message, color = Forest, fontSize = 12.sp) }
+        if (books.isEmpty()) item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Text("هنوز کتابی وارد نشده است. والد می‌تواند PDF کتاب‌ها را از حافظه گوشی انتخاب کند.", Modifier.padding(16.dp), fontSize = 13.sp)
+            }
+        }
+        items(books, key = { it.first }) { book ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("📘", fontSize = 26.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f).clickable { onOpen(book) }) {
+                        Text(book.second, fontWeight = FontWeight.SemiBold)
+                        Text("مطالعه آفلاین PDF", fontSize = 11.sp, color = Color.Gray)
+                    }
+                    TextButton(onClick = { onOpen(book) }) { Text("بازکردن") }
+                    IconButton(onClick = { onDelete(book.first) }) { Icon(Icons.Default.DeleteOutline, contentDescription = "حذف کتاب") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfReaderPage(file: File, title: String, onBack: () -> Unit) {
+    var pageIndex by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var pageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(file.absolutePath) { mutableStateOf("") }
+    var loading by remember(file.absolutePath) { mutableStateOf(false) }
+
+    LaunchedEffect(file.absolutePath, pageIndex) {
+        loading = true
+        val rendered = withContext(Dispatchers.IO) {
+            runCatching {
+                if (!file.exists()) throw IOException("فایل کتاب پیدا نشد.")
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                    PdfRenderer(descriptor).use { renderer ->
+                        if (renderer.pageCount == 0) throw IOException("این فایل صفحه قابل نمایش ندارد.")
+                        val safeIndex = pageIndex.coerceIn(0, renderer.pageCount - 1)
+                        renderer.openPage(safeIndex).use { page ->
+                            val width = minOf(1100, page.width.coerceAtLeast(1))
+                            val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                            val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            page.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            renderer.pageCount to image
+                        }
+                    }
+                }
+            }
+        }
+        rendered.onSuccess {
+            pageCount = it.first
+            bitmap = it.second
+            error = ""
+        }.onFailure {
+            error = "نمایش این PDF ممکن نیست: " + (it.message ?: "خطای ناشناخته")
+        }
+        loading = false
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("بازگشت") }
+            Text(title, Modifier.weight(1f), maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) }, enabled = pageIndex > 0) { Text("صفحه قبل") }
+            Text(if (pageCount > 0) "صفحه " + (pageIndex + 1) + " از " + pageCount else "در حال آماده‌سازی", fontSize = 12.sp)
+            OutlinedButton(onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) }, enabled = pageCount > 0 && pageIndex < pageCount - 1) { Text("صفحه بعد") }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        bitmap?.let {
+            Image(bitmap = it.asImageBitmap(), contentDescription = "صفحه PDF", modifier = Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
+        }
+        Text("نمایش PDF آفلاین فعال است؛ استخراج متن و OCR فارسی هنوز در این نسخه فعال نیست.", fontSize = 11.sp, color = Color.Gray)
     }
 }
 
@@ -392,7 +588,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
             Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(15.dp)) {
                     Text("محدودیت‌های نسخه", fontWeight = FontWeight.Bold)
-                    Text("واردسازی PDF/OCR، محتوای تأییدشده کتاب‌های رسمی، گزارش هفتگی و ارزیابی هوشمند چندجلسه‌ای هنوز اضافه نشده‌اند.", fontSize = 12.sp)
+                    Text("OCR فارسی، استخراج خودکار متن کتاب، بانک محتوای تأییدشده، گزارش هفتگی و ارزیابی تطبیقی چندجلسه‌ای هنوز اضافه نشده‌اند.", fontSize = 12.sp)
                 }
             }
         }
