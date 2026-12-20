@@ -598,7 +598,7 @@ private fun GrowthApp(context: Context) {
     val startBackupExport: () -> Unit = {
         val password = backupPassword.toCharArray()
         if (!validateBackupPassword(password) || backupPassword != backupConfirm) {
-            backupMessage = "برای ساخت پشتیبان، گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و عدد باشد و دو ورودی یکسان باشند."
+            backupMessage = "برای ساخت پشتیبان، گذرواژه باید حداقل ۱۲ نویسه و شامل حرف و عدد باشد و دو ورودی یکسان باشند."
         } else {
             backupMessage = ""
             backupPickerActive = true
@@ -612,7 +612,7 @@ private fun GrowthApp(context: Context) {
         if (uri == null) {
             backupMessage = "ابتدا فایل پشتیبان را انتخاب کن."
         } else if (!validateBackupPassword(password)) {
-            backupMessage = "گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و عدد باشد."
+            backupMessage = "گذرواژه باید حداقل ۱۲ نویسه و شامل حرف و عدد باشد."
         } else {
             scope.launch {
                 backupBusy = true
@@ -2116,7 +2116,7 @@ private fun BackupPage(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("گذرواژه پشتیبان") },
-            supportingText = { Text("حداقل ۱۰ نویسه و شامل حداقل یک حرف و یک عدد") },
+            supportingText = { Text("حداقل ۱۲ نویسه و شامل حداقل یک حرف و یک عدد") },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
         )
