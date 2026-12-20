@@ -60,7 +60,9 @@ class BasicAppTest {
         assertFalse(isValidWeeklyPlanTime("24:00"))
         assertFalse(isValidWeeklyPlanTime("16:60"))
         assertFalse(isValidWeeklyPlanTime("abc16:00"))
-        assertTrue(parseWeeklyPlan("7|09:00|eA\\n0|24:00|eA\\n0|08:00|*").isEmpty())
+        assertTrue(parseWeeklyPlan("7|09:00|eA").isEmpty())
+        assertTrue(parseWeeklyPlan("0|24:00|eA").isEmpty())
+        assertTrue(parseWeeklyPlan("0|08:00|*").isEmpty())
     }
 
     @Test
