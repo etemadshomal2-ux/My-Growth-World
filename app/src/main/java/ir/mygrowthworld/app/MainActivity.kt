@@ -469,10 +469,11 @@ private fun GrowthApp(context: Context) {
     var selectedBackupUri by remember { mutableStateOf<Uri?>(null) }
     var backupMessage by remember { mutableStateOf("") }
     var backupBusy by remember { mutableStateOf(false) }
+    var backupPickerActive by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) speech.stop()
-            if (event == Lifecycle.Event.ON_STOP && (page.startsWith("والدین") || page == "پشتیبان")) {
+            if (event == Lifecycle.Event.ON_STOP && (page.startsWith("والدین") || page == "پشتیبان") && !backupPickerActive) {
                 unlocked = false
                 page = "خانه"
                 pin = ""
@@ -560,33 +561,28 @@ private fun GrowthApp(context: Context) {
     val backupExportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
+        backupPickerActive = false
         if (uri != null) {
             val password = backupPassword.toCharArray()
             scope.launch {
                 backupBusy = true
                 backupMessage = "در حال ساخت پشتیبان رمزگذاری‌شده..."
-                val temporaryArchive = File(context.cacheDir, "growth_world_export.tmp")
                 try {
                     val snapshot = context.dataStore.data.first()
                     withContext(Dispatchers.IO) {
-                        temporaryArchive.delete()
-                        FileOutputStream(temporaryArchive).use { output ->
-                            writeEncryptedBackup(context, output, snapshot, password)
-                        }
                         val destination = context.contentResolver.openOutputStream(uri, "wt")
                             ?: throw IOException("فایل انتخاب‌شده برای نوشتن باز نشد.")
                         destination.use { output ->
-                            FileInputStream(temporaryArchive).use { input -> input.copyTo(output) }
+                            writeEncryptedBackup(context, output, snapshot, password)
                         }
                     }
                     backupMessage = "پشتیبان رمزگذاری‌شده با موفقیت ذخیره شد. گذرواژه را جداگانه و امن نگه دار."
                     backupPassword = ""
                     backupConfirm = ""
                 } catch (error: Exception) {
-                    backupMessage = error.message ?: "ساخت پشتیبان انجام نشد."
+                    backupMessage = error.message ?: "ساخت پشتیبان انجام نشد. اگر فایل ناقص ساخته شده، آن را پاک کن."
                 } finally {
                     password.fill('\\u0000')
-                    temporaryArchive.delete()
                     backupBusy = false
                 }
             }
@@ -595,6 +591,7 @@ private fun GrowthApp(context: Context) {
     val backupImportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
+        backupPickerActive = false
         selectedBackupUri = uri
         backupMessage = if (uri == null) "" else "فایل پشتیبان انتخاب شد؛ برای بازیابی گذرواژه آن را وارد کن."
     }
@@ -604,6 +601,7 @@ private fun GrowthApp(context: Context) {
             backupMessage = "برای ساخت پشتیبان، گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و عدد باشد و دو ورودی یکسان باشند."
         } else {
             backupMessage = ""
+            backupPickerActive = true
             backupExportPicker.launch("My-Growth-World-backup-${System.currentTimeMillis()}.mwg")
         }
         password.fill('\\u0000')
@@ -709,7 +707,7 @@ private fun GrowthApp(context: Context) {
                         message = backupMessage,
                         busy = backupBusy,
                         onCreateBackup = startBackupExport,
-                        onChooseRestore = { backupImportPicker.launch(arrayOf("*/*")) },
+                        onChooseRestore = { backupPickerActive = true; backupImportPicker.launch(arrayOf("*/*")) },
                         onRestore = startBackupRestore,
                         onBack = {
                             backupPassword = ""
