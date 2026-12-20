@@ -499,7 +499,7 @@ private fun GrowthApp(context: Context) {
             if (event == Lifecycle.Event.ON_RESUME) appInForeground = true
             if (event == Lifecycle.Event.ON_PAUSE) appInForeground = false
             if (event == Lifecycle.Event.ON_STOP) speech.stop()
-            if (event == Lifecycle.Event.ON_STOP && (page.startsWith("والدین") || page == "پشتیبان") && !backupPickerActive) {
+            if (event == Lifecycle.Event.ON_STOP && (page.startsWith("والدین") || page == "پشتیبان" || page == "مدیریت داده‌ها") && !backupPickerActive) {
                 unlocked = false
                 page = "خانه"
                 pin = ""
@@ -830,6 +830,7 @@ private fun GrowthApp(context: Context) {
                         bookCount = books.size,
                         practiceCount = prefs[PRACTICE_COUNT] ?: 0,
                         mistakeCount = validMistakeRecords.size,
+                        todayStudySeconds = todayStudySeconds,
                         message = dataManagementMessage,
                         busy = dataManagementBusy,
                         onClearLearningData = {
@@ -1072,6 +1073,7 @@ private fun GrowthApp(context: Context) {
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { page = "پشتیبان" },
                         dailyStudyLimitMinutes,
+                        todayStudySeconds,
                         practiceSupportMode,
                         speech.enabled,
                         speech.configuredRate,
@@ -2393,6 +2395,7 @@ private fun ParentPage(
     onChangePin: () -> Unit,
     onBackup: () -> Unit,
     dailyStudyLimitMinutes: Int,
+    todayStudySeconds: Long,
     practiceSupportMode: String,
     speechEnabled: Boolean,
     speechRate: Float,
@@ -2568,6 +2571,7 @@ private fun ParentPage(
             item {
                 ParentLearningControls(
                     dailyStudyLimitMinutes = dailyStudyLimitMinutes,
+                    todayStudySeconds = todayStudySeconds,
                     practiceSupportMode = practiceSupportMode,
                     speechEnabled = speechEnabled,
                     speechRate = speechRate,
@@ -2597,6 +2601,227 @@ private fun ParentPage(
     }
 }
 
+
+
+@Composable
+private fun ParentLearningControls(
+    dailyStudyLimitMinutes: Int,
+    todayStudySeconds: Long,
+    practiceSupportMode: String,
+    speechEnabled: Boolean,
+    speechRate: Float,
+    speechStatus: String,
+    onStudyLimitChange: (Int) -> Unit,
+    onPracticeModeChange: (String) -> Unit,
+    onSpeechEnabledChange: (Boolean) -> Unit,
+    onSpeechRateChange: (Float) -> Unit
+) {
+    val progress = if (dailyStudyLimitMinutes <= 0) 0f else {
+        (todayStudySeconds.toFloat() / (dailyStudyLimitMinutes * 60f)).coerceIn(0f, 1f)
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("کنترل مطالعه کودک", fontWeight = FontWeight.Bold, color = Ink)
+            Text("سقف روزانه زمان حضور در تمرین و مطالعه PDF", fontSize = 12.sp, color = Ink)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                dailyStudyLimitOptions.forEach { minutes ->
+                    FilterChip(
+                        selected = dailyStudyLimitMinutes == minutes,
+                        onClick = { onStudyLimitChange(minutes) },
+                        label = { Text(if (minutes == 0) "بدون سقف" else "\${minutes} دقیقه") }
+                    )
+                }
+            }
+            Text(
+                if (dailyStudyLimitMinutes == 0) {
+                    "محدودیت روزانه خاموش است؛ زمان حضور همچنان ثبت می‌شود."
+                } else {
+                    "امروز \${formatStudyDuration(todayStudySeconds)} از $dailyStudyLimitMinutes دقیقه استفاده شده است."
+                },
+                fontSize = 10.sp,
+                color = Forest
+            )
+            if (dailyStudyLimitMinutes > 0) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(7.dp),
+                    color = Forest,
+                    trackColor = Color(0xFFE9EEEA)
+                )
+                Text(
+                    if (progress >= 1f) "سقف امروز تکمیل شده؛ صفحه تمرین و PDF تا روز بعد قفل می‌شود."
+                    else "با رسیدن به سقف، ورود به تمرین و PDF تا روز بعد متوقف می‌شود.",
+                    fontSize = 10.sp,
+                    color = Color.Gray
+                )
+            }
+            Divider(color = Color(0xFFEDEFEA))
+            Text("حالت کمک آوا در تمرین", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                practiceModeOptions.forEach { option ->
+                    FilterChip(
+                        selected = practiceSupportMode == option,
+                        onClick = { onPracticeModeChange(option) },
+                        label = { Text(option) }
+                    )
+                }
+            }
+            Text(
+                when (normalizePracticeMode(practiceSupportMode)) {
+                    PRACTICE_MODE_GUIDED -> "راهنمای آوا از ابتدای هر سؤال باز است؛ کودک می‌تواند آن را ببندد."
+                    PRACTICE_MODE_CHALLENGE -> "راهنما تا زمانی که پاسخ اشتباه بررسی نشود پنهان می‌ماند."
+                    else -> "راهنما به انتخاب کودک و با زدن دکمه نمایش داده می‌شود."
+                },
+                fontSize = 10.sp,
+                color = Color.Gray
+            )
+            Divider(color = Color(0xFFEDEFEA))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("صدای فارسی آوا", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text(
+                        if (speechEnabled) speechStatus else "صدا خاموش است؛ متن و تمرین‌ها همچنان قابل استفاده‌اند.",
+                        fontSize = 10.sp,
+                        color = Color.Gray
+                    )
+                }
+                Switch(checked = speechEnabled, onCheckedChange = onSpeechEnabledChange)
+            }
+            Text("سرعت خواندن: \${speechRate.toString().replace('.', '٫')}×", fontSize = 11.sp, color = Ink)
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                speechRateOptions.forEach { rate ->
+                    FilterChip(
+                        selected = kotlin.math.abs(speechRate - rate) < 0.01f,
+                        onClick = { onSpeechRateChange(rate) },
+                        enabled = speechEnabled,
+                        label = { Text("\${rate.toString().replace('.', '٫')}×") }
+                    )
+                }
+            }
+            Text("سرعت و روشن/خاموش بودن صدا روی همین گوشی ذخیره می‌شود. در دسترس بودن گفتار فارسی به موتور و صدای نصب‌شده در Android وابسته است.", fontSize = 10.sp, color = Color.Gray)
+        }
+    }
+}
+
+@Composable
+private fun DataManagementPage(
+    bookCount: Int,
+    practiceCount: Int,
+    mistakeCount: Int,
+    todayStudySeconds: Long,
+    message: String,
+    busy: Boolean,
+    onClearLearningData: () -> Unit,
+    onDeleteAllBooks: () -> Unit,
+    onBack: () -> Unit
+) {
+    var confirmation by remember { mutableStateOf("") }
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(11.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 22.dp)
+    ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("مدیریت داده‌های کودک", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("پاک‌سازی‌ها فقط روی همین دستگاه انجام می‌شوند. هر عملیات جداگانه تأیید می‌خواهد.", fontSize = 11.sp, color = Ink)
+                    Text("پیش از حذف، در صورت نیاز از پنل والدین پشتیبان رمزگذاری‌شده بساز.", fontSize = 10.sp, color = Forest)
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("آمار و پیشرفت آموزشی", fontWeight = FontWeight.Bold, color = Ink)
+                    Text("کل پاسخ‌های ثبت‌شده: $practiceCount", fontSize = 11.sp, color = Ink)
+                    Text("سؤال‌های نیازمند مرور: $mistakeCount", fontSize = 11.sp, color = Ink)
+                    Text("زمان ثبت‌شده امروز: \${formatStudyDuration(todayStudySeconds)}", fontSize = 11.sp, color = Ink)
+                    Text("این عملیات آمار تمرین، گزارش‌های روزانه/ماهانه و دفتر مرور را پاک می‌کند؛ رمز والدین، تنظیمات صدا، سقف مطالعه، برنامه هفتگی و PDFها باقی می‌مانند.", fontSize = 10.sp, color = Color.Gray)
+                    Button(
+                        onClick = { confirmation = "learning" },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("پاک‌کردن آمار و زمان‌های ثبت‌شده") }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("کتاب‌های واردشده", fontWeight = FontWeight.Bold, color = Ink)
+                    Text("$bookCount فایل PDF در کتابخانه ثبت شده است.", fontSize = 11.sp, color = Ink)
+                    Text("این عملیات همه PDFهای واردشده، پوشه‌های OCR، نشانک‌ها، آخرین صفحه مطالعه و فهرست فصل‌های ثبت‌شده را حذف می‌کند. کتاب‌های اصلی دستگاه یا فایل‌های خارج از برنامه تغییر نمی‌کنند.", fontSize = 10.sp, color = Color.Gray)
+                    OutlinedButton(
+                        onClick = { confirmation = "books" },
+                        enabled = !busy && bookCount > 0,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("حذف همه PDFها و داده‌های OCR") }
+                }
+            }
+        }
+        if (message.isNotBlank()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF1EC)), shape = RoundedCornerShape(14.dp)) {
+                    Text(message, Modifier.fillMaxWidth().padding(12.dp), fontSize = 11.sp, color = Ink)
+                }
+            }
+        }
+        item {
+            OutlinedButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("بازگشت به پنل والدین")
+            }
+        }
+    }
+
+    if (confirmation == "learning") {
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmation = "" },
+            title = { Text("پاک‌کردن آمار آموزشی؟") },
+            text = { Text("تعداد تمرین‌ها، پاسخ‌های درست، زمان‌های ثبت‌شده و دفتر مرور حذف می‌شوند. این کار قابل بازگردانی نیست مگر اینکه فایل پشتیبان داشته باشی.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmation = ""
+                        onClearLearningData()
+                    },
+                    enabled = !busy
+                ) { Text("تأیید و پاک‌کردن") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmation = "" }, enabled = !busy) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (confirmation == "books") {
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmation = "" },
+            title = { Text("حذف همه کتاب‌های واردشده؟") },
+            text = { Text("تمام PDFهای کتابخانه و فایل‌های OCR و نشانک‌های وابسته حذف می‌شوند. این عملیات روی فایل‌های اصلی خارج از برنامه اثری ندارد و بدون پشتیبان قابل بازگشت نیست.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmation = ""
+                        onDeleteAllBooks()
+                    },
+                    enabled = !busy
+                ) { Text("تأیید و حذف کتاب‌ها") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmation = "" }, enabled = !busy) { Text("انصراف") }
+            }
+        )
+    }
+}
 
 @Composable
 private fun LearningReportCard(
