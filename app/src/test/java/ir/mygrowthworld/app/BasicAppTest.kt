@@ -323,4 +323,96 @@ class BasicAppTest {
         assertTrue(hint.contains("تقسیم"))
         assertFalse(hint.contains("۶"))
     }
+
+    @Test
+    fun mistakeRecordsRoundTripPersianTextAndNewestFirst() {
+        val entries = listOf(
+            MistakeRecord("ریاضی", "سؤال اول", 2, 200L),
+            MistakeRecord("فارسی", "سؤال دوم", 1, 100L)
+        )
+        assertEquals(entries, parseMistakeRecords(serializeMistakeRecords(entries)))
+        assertEquals("سؤال اول", parseMistakeRecords(serializeMistakeRecords(entries)).first().questionPrompt)
+    }
+
+    @Test
+    fun wrongAnswersAreStoredAndRepeatedErrorsIncrementTheirCounter() {
+        val first = applyQuestionOutcomes(
+            emptyList(),
+            "ریاضی",
+            listOf(QuestionOutcome("حاصل ۶ × ۷ کدام است؟", false)),
+            1_000L
+        )
+        assertEquals(1, first.size)
+        assertEquals(1, first.single().wrongAttempts)
+        assertEquals(1_000L, first.single().lastWrongAt)
+
+        val second = applyQuestionOutcomes(
+            first,
+            "ریاضی",
+            listOf(QuestionOutcome("حاصل ۶ × ۷ کدام است؟", false)),
+            2_000L
+        )
+        assertEquals(2, second.single().wrongAttempts)
+        assertEquals(2_000L, second.single().lastWrongAt)
+    }
+
+    @Test
+    fun correctReviewAnswerRemovesOnlyTheMatchingMistake() {
+        val initial = listOf(
+            MistakeRecord("ریاضی", "سؤال کسر", 3, 300L),
+            MistakeRecord("فارسی", "سؤال واژه", 1, 200L)
+        )
+        val updated = applyQuestionOutcomes(
+            initial,
+            "ریاضی",
+            listOf(QuestionOutcome("سؤال کسر", true)),
+            400L
+        )
+        assertEquals(listOf(initial[1]), updated)
+    }
+
+    @Test
+    fun mixedSessionStoresWrongAnswersAndClearsCorrectedOnes() {
+        val initial = listOf(MistakeRecord("علوم تجربی", "سؤال قدیمی", 2, 100L))
+        val updated = applyQuestionOutcomes(
+            initial,
+            "علوم تجربی",
+            listOf(
+                QuestionOutcome("سؤال قدیمی", true),
+                QuestionOutcome("سؤال تازه", false)
+            ),
+            500L
+        )
+        assertEquals(1, updated.size)
+        assertEquals("سؤال تازه", updated.single().questionPrompt)
+        assertEquals(1, updated.single().wrongAttempts)
+    }
+
+    @Test
+    fun malformedAndOutOfRangeMistakeRecordsAreIgnored() {
+        assertTrue(parseMistakeRecords("bad|data").isEmpty())
+        assertTrue(parseMistakeRecords("MSE|cHJvbXB0|0|100").isEmpty())
+        assertTrue(parseMistakeRecords("MSE|cHJvbXB0|1|-1").isEmpty())
+        assertTrue(parseMistakeRecords("MSE|*|1|100").isEmpty())
+    }
+
+    @Test
+    fun mistakeRecordsEnforceTextAndCollectionLimits() {
+        val entries = (1..(MAX_MISTAKE_RECORDS + 20)).map { index ->
+            MistakeRecord("ریاضی", "سؤال $index", 1, index.toLong())
+        }
+        val parsed = parseMistakeRecords(serializeMistakeRecords(entries))
+        assertEquals(MAX_MISTAKE_RECORDS, parsed.size)
+        assertEquals("سؤال ${MAX_MISTAKE_RECORDS + 20}", parsed.first().questionPrompt)
+
+        val oversized = MistakeRecord("ریاضی", "سؤال".repeat(126), 1, 1L)
+        assertTrue(parseMistakeRecords(serializeMistakeRecords(listOf(oversized))).isEmpty())
+    }
+
+    @Test
+    fun invalidLessonOrNegativeTimeDoesNotChangeMistakeHistory() {
+        val initial = listOf(MistakeRecord("ریاضی", "سؤال", 1, 100L))
+        assertEquals(initial, applyQuestionOutcomes(initial, "", listOf(QuestionOutcome("سؤال", false)), 200L))
+        assertEquals(initial, applyQuestionOutcomes(initial, "ریاضی", listOf(QuestionOutcome("جدید", false)), -1L))
+    }
 }
