@@ -24,6 +24,18 @@ class BasicAppTest {
     }
 
     @Test
+    fun quizScoreCountsCorrectAnswersAndIgnoresMissingAnswers() {
+        val questions = listOf(
+            QuizQuestion("یک", listOf("الف", "ب"), 1, "توضیح اول"),
+            QuizQuestion("دو", listOf("الف", "ب"), 0, "توضیح دوم"),
+            QuizQuestion("سه", listOf("الف", "ب"), 1, "توضیح سوم")
+        )
+        assertEquals(2, calculateQuizScore(questions, listOf(1, 0, -1)))
+        assertEquals(0, calculateQuizScore(questions, emptyList()))
+        assertEquals(3, calculateQuizScore(questions, listOf(1, 0, 1)))
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))

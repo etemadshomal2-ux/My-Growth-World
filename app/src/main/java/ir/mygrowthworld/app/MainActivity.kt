@@ -74,19 +74,55 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class QuizQuestion(val prompt: String, val options: List<String>, val correctIndex: Int, val explanation: String)
-
-internal fun calculateAccuracyPercent(correct: Int, total: Int): Int =
-    if (total <= 0) 0 else ((correct.coerceIn(0, total).toFloat() / total) * 100).toInt()
-private data class Lesson(val title: String, val description: String, val icon: String, val quiz: QuizQuestion)
-private val lessons = listOf(
-    Lesson("ریاضی", "عددها، عملیات و حل مسئله", "🔢", QuizQuestion("۲۴ مهره را بین ۴ گروه مساوی تقسیم می‌کنیم. سهم هر گروه چند مهره است؟", listOf("۴", "۶", "۸", "۱۲"), 1, "چون ۴ × ۶ = ۲۴، سهم هر گروه ۶ مهره است.")),
-    Lesson("فارسی", "خواندن، درک متن و واژه‌آموزی", "📚", QuizQuestion("در پایان یک جمله خبری معمولاً کدام نشانه می‌آید؟", listOf("؟", "!", "؛", "."), 3, "جمله خبری معمولاً با نقطه پایان می‌یابد.")),
-    Lesson("نگارش فارسی", "جمله‌سازی، بندنویسی و درست‌نویسی", "✍️", QuizQuestion("کدام جمله نشانه‌گذاری درست‌تری دارد؟", listOf("امروز به مدرسه رفتم.", "امروز به مدرسه رفتم؟", "امروز به مدرسه رفتم؛", "امروز به مدرسه رفتم،"), 0, "جمله خبری کامل معمولاً با نقطه پایان می‌یابد.")),
-    Lesson("علوم تجربی", "مشاهده، پرسش و آزمایش", "🔬", QuizQuestion("تبدیل آب مایع به بخار بر اثر گرما چه نام دارد؟", listOf("انجماد", "تبخیر", "ذوب", "میعان"), 1, "در تبخیر، آب مایع به بخار آب تبدیل می‌شود.")),
-    Lesson("مطالعات اجتماعی", "خانه، مدرسه و جامعه", "🌍", QuizQuestion("برای نمایش ساده مکان‌ها از دید بالا از چه چیزی استفاده می‌کنیم؟", listOf("نقشه", "ساعت", "دماسنج", "خط‌کش"), 0, "نقشه، نمایش ساده و کوچک‌شده مکان‌هاست.")),
-    Lesson("آموزش قرآن", "روخوانی و اندیشه در پیام‌ها", "🌱", QuizQuestion("کدام رفتار نمونه‌ای از راستگویی است؟", listOf("پنهان کردن اشتباه", "گفتن حقیقت با ادب", "سرزنش دوست", "قول بی‌عمل"), 1, "راستگویی یعنی حقیقت را درست و با ادب بیان کنیم.")),
-    Lesson("هدیه‌های آسمان", "مهربانی، مسئولیت و ارزش‌ها", "💛", QuizQuestion("وسیله‌ای را از دوستت امانت گرفته‌ای؛ چه کار درست است؟", listOf("برای همیشه نگه دارم", "سالم و به‌موقع برگردانم", "به دیگری بدهم", "فراموش کنم"), 1, "امانت‌داری یعنی از وسیله مراقبت کنیم و آن را به صاحبش برگردانیم.")),
+internal data class QuizQuestion(val prompt:String,val options:List<String>,val correctIndex:Int,val explanation:String)
+internal fun calculateAccuracyPercent(correct:Int,total:Int):Int = if(total<=0) 0 else ((correct.coerceIn(0,total).toFloat()/total)*100).toInt()
+internal fun calculateQuizScore(questions:List<QuizQuestion>,selectedAnswers:List<Int>):Int = questions.indices.count { i -> selectedAnswers.getOrNull(i)==questions[i].correctIndex }
+private data class Lesson(val title:String,val description:String,val icon:String,val questions:List<QuizQuestion>)
+private fun q(prompt:String,choices:String,correct:Int,explanation:String)=QuizQuestion(prompt,choices.split("|"),correct,explanation)
+private fun lesson(title:String,description:String,icon:String,vararg questions:QuizQuestion)=Lesson(title,description,icon,questions.toList())
+private val lessons=listOf(
+ lesson("ریاضی","عددها، عملیات و حل مسئله","🔢",
+  q("۲۴ مهره را بین ۴ گروه مساوی تقسیم می‌کنیم. سهم هر گروه چند مهره است؟","۴|۶|۸|۱۲",1,"چون ۴ × ۶ = ۲۴، سهم هر گروه ۶ مهره است."),
+  q("حاصل ۶ × ۷ کدام است؟","۳۶|۴۲|۴۸|۵۴",1,"شش دسته هفت‌تایی برابر با ۴۲ است."),
+  q("حاصل ۳۴۵ + ۱۲۸ چند می‌شود؟","۴۶۳|۴۷۳|۴۸۳|۴۹۳",1,"۳۴۵ + ۱۰۰ = ۴۴۵ و با افزودن ۲۸، حاصل ۴۷۳ می‌شود."),
+  q("محیط مستطیلی با طول ۶ و عرض ۳ سانتی‌متر چند سانتی‌متر است؟","۹|۱۲|۱۸|۲۴",2,"محیط مستطیل برابر ۲ × (۶ + ۳) و برابر ۱۸ سانتی‌متر است.")
+ ),
+ lesson("فارسی","خواندن، درک متن و واژه‌آموزی","📚",
+  q("در پایان یک جمله خبری معمولاً کدام نشانه می‌آید؟","؟|!|؛|.",3,"جمله خبری معمولاً با نقطه پایان می‌یابد."),
+  q("هم‌معنی واژه «شاد» کدام است؟","غمگین|خوشحال|خسته|نگران",1,"شاد و خوشحال معنی نزدیک و یکسانی دارند."),
+  q("سارا به گل‌ها آب داد تا شاداب بمانند. چرا به گل‌ها آب داد؟","برای شاداب ماندن|برای کوتاه شدن|برای خشک شدن|برای تغییر رنگ",0,"در متن گفته شده است که سارا برای شاداب ماندن گل‌ها به آن‌ها آب داد."),
+  q("املای درست کدام واژه است؟","مسول|مسئول|مسعول|مسئل",1,"شکل درست نوشتن این واژه «مسئول» است.")
+ ),
+ lesson("نگارش فارسی","جمله‌سازی، بندنویسی و درست‌نویسی","✍️",
+  q("کدام جمله نشانه‌گذاری درست‌تری دارد؟","امروز به مدرسه رفتم.|امروز به مدرسه رفتم؟|امروز به مدرسه رفتم؛|امروز به مدرسه رفتم،",0,"جمله خبری کامل معمولاً با نقطه پایان می‌یابد."),
+  q("کدام ترتیب یک جمله درست می‌سازد؟","کتاب من خواندم را|من کتاب را خواندم|خواندم را من کتاب|را کتاب خواندم من",1,"در جمله «من کتاب را خواندم» واژه‌ها ترتیب طبیعی و معنای روشنی دارند."),
+  q("برای نشان دادن شگفتی در پایان جمله کدام نشانه مناسب‌تر است؟","،|؛|!|.",2,"علامت تعجب برای نشان دادن شگفتی، شادی یا احساس قوی به کار می‌رود."),
+  q("کدام شکل نوشتن درست‌تر است؟","می روم|میروم|می‌روم|می  روم",2,"در این فعل، «می» و بخش بعدی با نیم‌فاصله نوشته می‌شوند.")
+ ),
+ lesson("علوم تجربی","مشاهده، پرسش و آزمایش","🔬",
+  q("تبدیل آب مایع به بخار بر اثر گرما چه نام دارد؟","انجماد|تبخیر|ذوب|میعان",1,"در تبخیر، آب مایع به بخار آب تبدیل می‌شود."),
+  q("بیشتر آب مورد نیاز گیاه از کدام بخش وارد آن می‌شود؟","گل|برگ|ریشه|میوه",2,"ریشه آب و مواد محلول را از خاک جذب می‌کند."),
+  q("آهن‌ربا کدام ماده را جذب می‌کند؟","چوب|کاغذ|آهن|شیشه",2,"آهن یکی از موادی است که جذب آهن‌ربا می‌شود."),
+  q("آب هنگام یخ زدن به چه حالتی تبدیل می‌شود؟","گاز|جامد|بخار|نمک",1,"یخ زدن یا انجماد، تبدیل مایع به جامد است.")
+ ),
+ lesson("مطالعات اجتماعی","خانه، مدرسه و جامعه","🌍",
+  q("برای نمایش ساده مکان‌ها از دید بالا از چه چیزی استفاده می‌کنیم؟","نقشه|ساعت|دماسنج|خط‌کش",0,"نقشه، نمایش ساده و کوچک‌شده مکان‌هاست."),
+  q("در بسیاری از نقشه‌ها جهت شمال در کدام سمت قرار می‌گیرد؟","پایین|بالا|چپ|راست",1,"در شیوه رایج نمایش نقشه، شمال در بالای نقشه نشان داده می‌شود؛ راهنمای همان نقشه را هم باید دید."),
+  q("کدام رفتار به حفظ اموال عمومی کمک می‌کند؟","نوشتن روی دیوار|شکستن نیمکت|تمیز نگه داشتن پارک|آسیب زدن به وسایل",2,"وسایل عمومی برای استفاده همه هستند و باید از آن‌ها مراقبت کنیم."),
+  q("برای پیدا کردن نشانی یک مکان در شهر کدام مورد کمک بیشتری می‌کند؟","نقشه شهر|دفتر نقاشی|تقویم|ترازو",0,"نقشه شهر جای خیابان‌ها و مکان‌های مهم را نشان می‌دهد.")
+ ),
+ lesson("آموزش قرآن","روخوانی و اندیشه در پیام‌ها","🌱",
+  q("کدام رفتار نمونه‌ای از راستگویی است؟","پنهان کردن اشتباه|گفتن حقیقت با ادب|سرزنش دوست|قول بی‌عمل",1,"راستگویی یعنی حقیقت را درست و با ادب بیان کنیم."),
+  q("پیش از شروع یک کار خوب، یاد خدا چه کمکی می‌کند؟","یادآوری نیت خوب|فراموش کردن مسئولیت|عجله بی‌دلیل|آسیب به دیگران",0,"یاد خدا می‌تواند نیت انسان را به انجام کار درست و خوب نزدیک کند."),
+  q("کدام رفتار هنگام خواندن قرآن مناسب‌تر است؟","بی‌احترامی|عجله و بازی|آرامش و احترام|بلند صحبت کردن",2,"خواندن قرآن با آرامش و احترام انجام می‌شود."),
+  q("اگر دوستی اشتباه کرد، کدام رفتار با مهربانی سازگارتر است؟","مسخره کردن|کمک و راهنمایی محترمانه|قهر همیشگی|خبرسازی",1,"راهنمایی محترمانه به دوست کمک می‌کند اشتباه خود را بهتر بشناسد.")
+ ),
+ lesson("هدیه‌های آسمان","مهربانی، مسئولیت و ارزش‌ها","💛",
+  q("وسیله‌ای را از دوستت امانت گرفته‌ای؛ چه کار درست است؟","برای همیشه نگه دارم|سالم و به‌موقع برگردانم|به دیگری بدهم|فراموش کنم",1,"امانت‌داری یعنی از وسیله مراقبت کنیم و آن را به صاحبش برگردانیم."),
+  q("وقتی کسی به کمک نیاز دارد، کدام کار بهتر است؟","بی‌تفاوتی|تمسخر|کمک در حد توان|دور شدن",2,"کمک کردن در حد توان نشانه مهربانی و مسئولیت‌پذیری است."),
+  q("کدام رفتار نشانه احترام به پدر و مادر است؟","گوش دادن و صحبت مؤدبانه|فریاد زدن|بی‌توجهی عمدی|آسیب زدن به وسایل",0,"گفت‌وگوی مؤدبانه و توجه به سخن والدین از نشانه‌های احترام است."),
+  q("اگر قولی می‌دهیم، بهتر است چه کنیم؟","آن را فراموش کنیم|به آن عمل کنیم|قول دیگری بدهیم|دیگران را سرزنش کنیم",1,"وفای به قول یعنی تا جایی که می‌توانیم به وعده خود عمل کنیم.")
+ )
 )
 private val tasks = listOf("صبحانه و آماده شدن", "مرور کوتاه درس‌ها", "مدرسه یا کلاس آنلاین", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی وسایل فردا و خواب به‌موقع")
 
@@ -215,15 +251,15 @@ private fun GrowthApp(context: Context) {
                     "برنامه" -> SchedulePage(done, mode) { task, checked ->
                         scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
                     }
-                    "تمرین" -> PracticePage(lesson) { correct ->
+                    "تمرین" -> PracticePage(lesson) { correct,total ->
                         scope.launch {
                             context.dataStore.edit {
-                                it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + 1
-                                if (correct) it[CORRECT_COUNT] = (it[CORRECT_COUNT] ?: 0) + 1
+                                it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + total
+                                it[CORRECT_COUNT] = (it[CORRECT_COUNT] ?: 0) + correct
                                 val attemptKey = intPreferencesKey("lesson_attempt_" + lesson.title)
                                 val correctKey = intPreferencesKey("lesson_correct_" + lesson.title)
-                                it[attemptKey] = (it[attemptKey] ?: 0) + 1
-                                if (correct) it[correctKey] = (it[correctKey] ?: 0) + 1
+                                it[attemptKey] = (it[attemptKey] ?: 0) + total
+                                it[correctKey] = (it[correctKey] ?: 0) + correct
                             }
                         }
                         page = "درس‌ها"
@@ -673,52 +709,113 @@ private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boo
 }
 
 @Composable
-private fun PracticePage(lesson: Lesson, onFinish: (Boolean) -> Unit) {
-    var selected by remember(lesson.title) { mutableIntStateOf(-1) }
-    var submitted by remember(lesson.title) { mutableStateOf(false) }
-    val question = lesson.quiz
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(22.dp)) {
-                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${lesson.icon} تمرین با آوا", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    Text(lesson.title, fontSize = 12.sp, color = Forest)
-                    Text("با آرامش فکر کن؛ اشتباه کردن بخشی از یادگیری است.", fontSize = 11.sp, color = Ink)
-                }
-            }
-        }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("پرسش امروز", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Forest)
-                    Text(question.prompt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                    question.options.forEachIndexed { index, option ->
-                        val isCorrect = submitted && index == question.correctIndex
-                        val isWrong = submitted && index == selected && selected != question.correctIndex
-                        Card(
-                            Modifier.fillMaxWidth().clickable(enabled = !submitted) { selected = index },
-                            colors = CardDefaults.cardColors(containerColor = when { isCorrect -> Color(0xFFE5F1E8); isWrong -> Rose; selected == index -> Lilac; else -> Color(0xFFF7F8F6) }),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = selected == index, onClick = { if (!submitted) selected = index }, enabled = !submitted)
-                                Text(option, Modifier.weight(1f), fontSize = 13.sp, color = Ink)
-                                if (isCorrect) Icon(Icons.Default.CheckCircle, contentDescription = "پاسخ درست", tint = Forest)
-                            }
-                        }
-                    }
-                    if (submitted) {
-                        Text(if (selected == question.correctIndex) "آفرین! پاسخ درست بود 🌟" else "اشکالی ندارد؛ با هم یاد می‌گیریم 🌱", fontWeight = FontWeight.Bold, color = Forest)
-                        Text(question.explanation, fontSize = 12.sp, color = Ink)
-                        Button(onClick = { onFinish(selected == question.correctIndex) }, modifier = Modifier.fillMaxWidth()) { Text("پایان تمرین") }
-                    } else {
-                        Button(onClick = { submitted = true }, enabled = selected >= 0, modifier = Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
-                    }
-                }
-            }
-        }
-        item { Text("این پرسش نمونه آموزشی است و هنوز بانک جامع فصل‌به‌فصل کتاب درسی محسوب نمی‌شود.", fontSize = 10.sp, color = Color.Gray) }
+private fun PracticePage(lesson:Lesson,onFinish:(Int,Int)->Unit) {
+ val questions=lesson.questions
+ var questionIndex by remember(lesson.title) { mutableIntStateOf(0) }
+ var selected by remember(lesson.title) { mutableIntStateOf(-1) }
+ var answerChecked by remember(lesson.title) { mutableStateOf(false) }
+ var finished by remember(lesson.title) { mutableStateOf(false) }
+ val answers=remember(lesson.title) { mutableStateListOf<Int>().apply { repeat(questions.size) { add(-1) } } }
+ val question=questions[questionIndex]
+ val correctCount=calculateQuizScore(questions,answers)
+ LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=4.dp,bottom=24.dp)) {
+  item {
+   Card(colors=CardDefaults.cardColors(containerColor=Lilac),shape=RoundedCornerShape(22.dp)) {
+    Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+     Text("${lesson.icon} تمرین با آوا",fontSize=19.sp,fontWeight=FontWeight.Bold,color=Ink)
+     Text(lesson.title,fontSize=12.sp,color=Forest)
+     Text(if(finished) "جلسه تمام شد؛ نتیجه‌ات را با هم مرور کنیم." else "آرام فکر کن. هر سؤال یک فرصت تازه برای یادگیری است.",fontSize=11.sp,color=Ink)
+     if(!finished) {
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+       Text("سؤال ${questionIndex+1} از ${questions.size}",fontSize=11.sp,color=Ink)
+       Text("${correctCount} پاسخ درست تا اینجا",fontSize=11.sp,color=Forest)
+      }
+      LinearProgressIndicator(progress={ (questionIndex+1).toFloat()/questions.size },modifier=Modifier.fillMaxWidth().height(7.dp),color=Forest,trackColor=Color(0xFFE8ECE9))
+     }
     }
+   }
+  }
+  if(!finished) {
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(18.dp)) {
+     Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+      Text("با دقت بخوان 🌼",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Forest)
+      Text(question.prompt,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+      question.options.forEachIndexed { index,option ->
+       val isCorrect=answerChecked && index==question.correctIndex
+       val isWrong=answerChecked && index==selected && selected!=question.correctIndex
+       Card(Modifier.fillMaxWidth().clickable(enabled=!answerChecked) { selected=index },
+        colors=CardDefaults.cardColors(containerColor=when {
+         isCorrect -> Color(0xFFE5F1E8)
+         isWrong -> Rose
+         selected==index -> Lilac
+         else -> Color(0xFFF7F8F6)
+        }),shape=RoundedCornerShape(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(11.dp),verticalAlignment=Alignment.CenterVertically) {
+         RadioButton(selected=selected==index,onClick={ if(!answerChecked) selected=index },enabled=!answerChecked)
+         Text(option,Modifier.weight(1f),fontSize=13.sp,color=Ink)
+         if(isCorrect) Icon(Icons.Default.CheckCircle,contentDescription="پاسخ درست",tint=Forest)
+         if(isWrong) Icon(Icons.Default.Close,contentDescription="پاسخ انتخاب‌شده نادرست",tint=Color(0xFFB05B68))
+        }
+       }
+      }
+      if(answerChecked) {
+       val isCorrect=selected==question.correctIndex
+       Text(if(isCorrect) "آفرین! پاسخ درست بود 🌟" else "اشکالی ندارد؛ با توضیح آوا یاد می‌گیریم 🌱",fontWeight=FontWeight.Bold,color=Forest,fontSize=13.sp)
+       Text(question.explanation,fontSize=12.sp,color=Ink)
+       Button(onClick={
+        if(questionIndex==questions.lastIndex) finished=true
+        else { questionIndex++; selected=-1; answerChecked=false }
+       },modifier=Modifier.fillMaxWidth()) { Text(if(questionIndex==questions.lastIndex) "دیدن نتیجه جلسه" else "سؤال بعدی") }
+      } else {
+       Button(onClick={ answers[questionIndex]=selected; answerChecked=true },enabled=selected>=0,modifier=Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
+      }
+     }
+    }
+   }
+  } else {
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp)) {
+     Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+      Text("نتیجه تمرین تو 🌟",fontSize=18.sp,fontWeight=FontWeight.Bold,color=Ink)
+      Text("${correctCount} پاسخ درست از ${questions.size} سؤال",fontSize=15.sp,color=Forest,fontWeight=FontWeight.Bold)
+      LinearProgressIndicator(progress={ calculateAccuracyPercent(correctCount,questions.size)/100f },modifier=Modifier.fillMaxWidth().height(9.dp),color=Forest,trackColor=Color(0xFFE8ECE9))
+      Text(when {
+       correctCount==questions.size -> "فوق‌العاده بود! همه پاسخ‌ها درست بود. 🌈"
+       correctCount==0 -> "نگران نباش. با مرور توضیح‌ها و تمرین دوباره بهتر می‌شوی. 🌱"
+       else -> "تلاش خوبی کردی. پاسخ‌های نادرست را مرور کن و دوباره تمرین کن. 💛"
+      },fontSize=12.sp,color=Ink)
+     }
+    }
+   }
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Lilac),shape=RoundedCornerShape(18.dp)) {
+     Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+      Text("مرور پاسخ‌ها",fontWeight=FontWeight.Bold,color=Ink)
+      questions.forEachIndexed { index,item ->
+       val isCorrect=answers[index]==item.correctIndex
+       Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+        Text("${index+1}. ${if(isCorrect) "✓" else "•"} ${item.prompt}",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+        if(!isCorrect) {
+         Text("پاسخ درست: ${item.options[item.correctIndex]}",fontSize=11.sp,color=Forest)
+         Text(item.explanation,fontSize=10.sp,color=Color.Gray)
+        }
+       }
+       if(index!=questions.lastIndex) Divider(color=Color(0xFFE5E8E3))
+      }
+     }
+    }
+   }
+   item {
+    Button(onClick={ onFinish(correctCount,questions.size) },modifier=Modifier.fillMaxWidth()) { Text("ثبت نتیجه و بازگشت به درس‌ها") }
+    OutlinedButton(onClick={
+     answers.indices.forEach { answers[it]=-1 }
+     questionIndex=0; selected=-1; answerChecked=false; finished=false
+    },modifier=Modifier.fillMaxWidth()) { Text("یک بار دیگر تمرین می‌کنم") }
+   }
+  }
+  item { Text("این پرسش‌ها تألیفی و تمرینی‌اند؛ هنوز با فصل‌ها و صفحه‌های نسخه رسمی کتاب تطبیق داده نشده‌اند.",fontSize=10.sp,color=Color.Gray) }
+ }
 }
 
 @Composable
@@ -753,7 +850,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ParentMetric("فعالیت امروز", completed.toString(), "✓", Modifier.weight(1f))
-                    ParentMetric("کل تمرین‌ها", practiceCount.toString(), "✎", Modifier.weight(1f))
+                    ParentMetric("کل پاسخ‌ها", practiceCount.toString(), "✎", Modifier.weight(1f))
                 }
             }
             item {
@@ -815,16 +912,16 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("گزارش تفکیکی درس‌ها", fontWeight = FontWeight.Bold, color = Ink)
                         lessonStats.forEach { stat ->
-                            val rate = if (stat.second == 0) 0f else stat.third.toFloat() / stat.second
+                            val rate = calculateAccuracyPercent(stat.third, stat.second) / 100f
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(stat.first, fontSize = 12.sp, color = Ink)
-                                    Text(if (stat.second == 0) "بدون تمرین" else "${stat.third} از ${stat.second} درست", fontSize = 10.sp, color = Forest)
+                                    Text(if (stat.second == 0) "بدون تمرین" else "${stat.third} از ${stat.second} پاسخ درست", fontSize = 10.sp, color = Forest)
                                 }
                                 LinearProgressIndicator(progress = { rate }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Forest, trackColor = Color(0xFFE9EEEA))
                             }
                         }
-                        Text("این درصد فقط بر پایه سؤال‌های نمونه‌ای است که در برنامه ثبت شده‌اند و نشان‌دهنده تسلط رسمی درسی نیست.", fontSize = 10.sp, color = Color.Gray)
+                        Text("این درصد از پاسخ‌های ثبت‌شده در تمرین‌های تألیفی برنامه محاسبه شده است؛ معیار رسمی تسلط درسی نیست.", fontSize = 10.sp, color = Color.Gray)
                     }
                 }
             }
@@ -853,7 +950,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("وضعیت امکانات برنامه", fontWeight = FontWeight.Bold, color = Ink)
                         ParentStatus("کتابخانه PDF و OCR فارسی", "فعال؛ خروجی OCR نیازمند بازبینی والد")
-                        ParentStatus("تمرین‌های نمونه", "فعال؛ بانک جامع رسمی هنوز تکمیل نشده")
+                        ParentStatus("بانک تمرین تألیفی", "۲۸ پرسش چندمرحله‌ای فعال؛ تطبیق رسمی فصل‌به‌فصل انجام نشده")
                         ParentStatus("صدای فارسی آفلاین", "در این نسخه پیاده‌سازی نشده")
                         ParentStatus("مربی هوشمند مکالمه‌ای", "در این نسخه پیاده‌سازی نشده")
                         ParentStatus("گزارش تحلیلی تسلط", "در حال تکمیل؛ آمار فعلی محدود است")
