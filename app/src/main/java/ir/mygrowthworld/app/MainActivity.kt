@@ -301,13 +301,14 @@ private fun GrowthApp(context: Context) {
     DisposableEffect(speech) {
         onDispose { speech.close() }
     }
-    val openSpeechDataSettings = {
+    val openSpeechDataSettings: () -> Unit = {
         runCatching {
             context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             speechInstallMessage = ""
         }.onFailure {
             speechInstallMessage = "تنظیمات نصب داده گفتار در این گوشی در دسترس نیست."
         }
+        Unit
     }
     val prefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
     var page by remember { mutableStateOf("خانه") }
