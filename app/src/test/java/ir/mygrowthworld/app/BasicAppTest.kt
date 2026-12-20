@@ -718,5 +718,22 @@ class BasicAppTest {
         assertFalse(isBookLibraryPreferenceName("daily_study_limit_minutes_v1"))
     }
 
+    @Test
+    fun studyTimeStopsAfterTwoMinutesWithoutTouchInteraction() {
+        assertEquals(5_000L, calculateActiveStudyMillis(5_000L, 0L))
+        assertEquals(5_000L, calculateActiveStudyMillis(5_000L, 115_000L))
+        assertEquals(1_000L, calculateActiveStudyMillis(5_000L, 119_000L))
+        assertEquals(0L, calculateActiveStudyMillis(5_000L, 120_000L))
+        assertEquals(0L, calculateActiveStudyMillis(5_000L, 180_000L))
+    }
+
+    @Test
+    fun studyTimeInteractionWindowClampsNegativeAndInvalidIntervals() {
+        assertEquals(0L, calculateActiveStudyMillis(-1L, 0L))
+        assertEquals(5_000L, calculateActiveStudyMillis(5_000L, -30_000L))
+        assertEquals(0L, calculateActiveStudyMillis(5_000L, 0L, -1L))
+        assertEquals(2_000L, calculateActiveStudyMillis(5_000L, 0L, 2_000L))
+    }
+
 
 }
