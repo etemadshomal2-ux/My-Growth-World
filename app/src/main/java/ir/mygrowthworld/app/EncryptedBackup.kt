@@ -54,6 +54,15 @@ internal fun validateBackupPassword(password: CharArray): Boolean =
         password.any { it.isLetter() } &&
         password.any { it.isDigit() }
 
+internal fun validateBackupPassword(password: String): Boolean {
+    val characters = password.toCharArray()
+    return try {
+        validateBackupPassword(characters)
+    } finally {
+        characters.fill(0.toChar())
+    }
+}
+
 internal fun encodeBackupSettings(settings: List<BackupSetting>): ByteArray {
     if (settings.size > MAX_SETTINGS) throw IOException("تعداد تنظیمات پشتیبان بیش از حد مجاز است.")
     val uniqueNames = HashSet<String>()
