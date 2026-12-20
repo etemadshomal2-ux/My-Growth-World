@@ -2631,7 +2631,7 @@ private fun ParentLearningControls(
                     FilterChip(
                         selected = dailyStudyLimitMinutes == minutes,
                         onClick = { onStudyLimitChange(minutes) },
-                        label = { Text(if (minutes == 0) "بدون سقف" else "\${minutes} دقیقه") }
+                        label = { Text(if (minutes == 0) "بدون سقف" else "${minutes} دقیقه") }
                     )
                 }
             }
@@ -2639,7 +2639,7 @@ private fun ParentLearningControls(
                 if (dailyStudyLimitMinutes == 0) {
                     "محدودیت روزانه خاموش است؛ زمان حضور همچنان ثبت می‌شود."
                 } else {
-                    "امروز \${formatStudyDuration(todayStudySeconds)} از $dailyStudyLimitMinutes دقیقه استفاده شده است."
+                    "امروز ${formatStudyDuration(todayStudySeconds)} از $dailyStudyLimitMinutes دقیقه استفاده شده است."
                 },
                 fontSize = 10.sp,
                 color = Forest
@@ -2693,7 +2693,7 @@ private fun ParentLearningControls(
                 }
                 Switch(checked = speechEnabled, onCheckedChange = onSpeechEnabledChange)
             }
-            Text("سرعت خواندن: \${speechRate.toString().replace('.', '٫')}×", fontSize = 11.sp, color = Ink)
+            Text("سرعت خواندن: ${speechRate.toString().replace('.', '٫')}×", fontSize = 11.sp, color = Ink)
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -2703,7 +2703,7 @@ private fun ParentLearningControls(
                         selected = kotlin.math.abs(speechRate - rate) < 0.01f,
                         onClick = { onSpeechRateChange(rate) },
                         enabled = speechEnabled,
-                        label = { Text("\${rate.toString().replace('.', '٫')}×") }
+                        label = { Text("${rate.toString().replace('.', '٫')}×") }
                     )
                 }
             }
@@ -2744,7 +2744,7 @@ private fun DataManagementPage(
                     Text("آمار و پیشرفت آموزشی", fontWeight = FontWeight.Bold, color = Ink)
                     Text("کل پاسخ‌های ثبت‌شده: $practiceCount", fontSize = 11.sp, color = Ink)
                     Text("سؤال‌های نیازمند مرور: $mistakeCount", fontSize = 11.sp, color = Ink)
-                    Text("زمان ثبت‌شده امروز: \${formatStudyDuration(todayStudySeconds)}", fontSize = 11.sp, color = Ink)
+                    Text("زمان ثبت‌شده امروز: ${formatStudyDuration(todayStudySeconds)}", fontSize = 11.sp, color = Ink)
                     Text("این عملیات آمار تمرین، گزارش‌های روزانه/ماهانه و دفتر مرور را پاک می‌کند؛ رمز والدین، تنظیمات صدا، سقف مطالعه، برنامه هفتگی و PDFها باقی می‌مانند.", fontSize = 10.sp, color = Color.Gray)
                     Button(
                         onClick = { confirmation = "learning" },
