@@ -482,7 +482,8 @@ private fun GrowthApp(context: Context) {
                                 context.dataStore.edit {
                                     val existing = (it[CUSTOM_TASKS] ?: "").split("\n").map { value -> value.trim() }.filter { value -> value.isNotBlank() && value != removed }
                                     it[CUSTOM_TASKS] = existing.joinToString("\n")
-                                    it.remove(booleanPreferencesKey(dailyTaskPreferenceName(today, mode, removed)))
+                                    it.remove(booleanPreferencesKey(dailyTaskPreferenceName(today, "حضوری", removed)))
+                                    it.remove(booleanPreferencesKey(dailyTaskPreferenceName(today, "آنلاین", removed)))
                                 }
                             }
                         },
