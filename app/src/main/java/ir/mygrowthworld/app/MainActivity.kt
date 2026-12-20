@@ -703,7 +703,7 @@ private fun GrowthApp(context: Context) {
                         onPassword = { backupPassword = it.take(MAX_BACKUP_PASSWORD_LENGTH) },
                         confirmPassword = backupConfirm,
                         onConfirmPassword = { backupConfirm = it.take(MAX_BACKUP_PASSWORD_LENGTH) },
-                        selectedFileName = selectedBackupUri?.lastPathSegment?.substringAfterLast('/') ?: "",
+                        selectedFileName = selectedBackupUri?.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: if (selectedBackupUri != null) "فایل پشتیبان انتخاب‌شده" else "",
                         message = backupMessage,
                         busy = backupBusy,
                         onCreateBackup = startBackupExport,
@@ -2340,7 +2340,8 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                         ParentStatus("بانک تمرین تألیفی", "۲۸ پرسش چندمرحله‌ای فعال؛ تطبیق رسمی فصل‌به‌فصل انجام نشده")
                         ParentStatus("صدای فارسی آفلاین", speechStatus)
                         ParentStatus("مربی هوشمند مکالمه‌ای", "در این نسخه پیاده‌سازی نشده")
-                        ParentStatus("گزارش تحلیلی تسلط", "در حال تکمیل؛ آمار فعلی محدود است")
+                        ParentStatus("گزارش خطاهای حل‌نشده", "فعال؛ محدود به ۲۸ سؤال تألیفی فعلی")
+                        ParentStatus("گزارش تحلیلی تسلط", "هنوز معتبر نیست؛ بانک سؤال جامع و تطبیق فصل‌به‌فصل لازم است")
                     }
                 }
             }
