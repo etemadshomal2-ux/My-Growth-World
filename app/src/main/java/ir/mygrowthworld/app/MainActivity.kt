@@ -192,6 +192,7 @@ private fun GrowthApp(context: Context) {
                     )
                     "مطالعه کتاب" -> selectedBook?.let { book ->
                         PdfReaderPage(
+                            context = context,
                             file = File(context.filesDir, "books/" + book.first),
                             title = book.second,
                             onBack = { selectedBook = null; page = "کتابخانه" }
@@ -362,12 +363,21 @@ private fun BookLibraryPage(
 }
 
 @Composable
-private fun PdfReaderPage(file: File, title: String, onBack: () -> Unit) {
+private fun PdfReaderPage(context: Context, file: File, title: String, onBack: () -> Unit) {
     var pageIndex by remember(file.absolutePath) { mutableIntStateOf(0) }
     var pageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
     var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
     var error by remember(file.absolutePath) { mutableStateOf("") }
     var loading by remember(file.absolutePath) { mutableStateOf(false) }
+    var ocrBusy by remember(file.absolutePath) { mutableStateOf(false) }
+    var ocrText by remember(file.absolutePath) { mutableStateOf("") }
+    var ocrMessage by remember(file.absolutePath) { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(file.absolutePath, pageIndex) {
+        ocrText = withContext(Dispatchers.IO) { ocrTextFile(file, pageIndex + 1).takeIf { it.isFile }?.readText(Charsets.UTF_8) ?: "" }
+        ocrMessage = ""
+    }
 
     LaunchedEffect(file.absolutePath, pageIndex) {
         loading = true
@@ -414,8 +424,84 @@ private fun PdfReaderPage(file: File, title: String, onBack: () -> Unit) {
         bitmap?.let {
             Image(bitmap = it.asImageBitmap(), contentDescription = "صفحه PDF", modifier = Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
         }
-        Text("نمایش PDF آفلاین فعال است؛ استخراج متن و OCR فارسی هنوز در این نسخه فعال نیست.", fontSize = 11.sp, color = Color.Gray)
+        Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("استخراج متن فارسی از کتاب", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("OCR کاملاً آفلاین است. هر نوبت حداکثر پنج صفحه پردازش می‌شود تا فشار پردازشی و مصرف باتری کنترل شود.", fontSize = 11.sp)
+                Button(
+                    onClick = {
+                        scope.launch {
+                            ocrBusy = true
+                            ocrMessage = "در حال آماده‌سازی موتور OCR فارسی..."
+                            val first = pageIndex + 1
+                            val last = minOf(pageCount, first + 4)
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val results = PersianBookOcr.extractPages(context, file, first, last)
+                                    results.forEach { result ->
+                                        val target = ocrTextFile(file, result.pageNumber)
+                                        target.parentFile?.mkdirs()
+                                        target.writeText(result.text, Charsets.UTF_8)
+                                    }
+                                    results
+                                }
+                            }.onSuccess { results ->
+                                ocrText = results.firstOrNull { it.pageNumber == first }?.text.orEmpty()
+                                ocrMessage = "استخراج صفحات " + first + " تا " + last + " تمام شد. متن هر صفحه به‌صورت محلی ذخیره شد."
+                            }.onFailure {
+                                ocrMessage = it.message ?: "استخراج متن انجام نشد."
+                            }
+                            ocrBusy = false
+                        }
+                    },
+                    enabled = !ocrBusy && pageCount > 0,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (ocrBusy) "در حال استخراج متن..." else "استخراج متن این صفحه و چهار صفحه بعد")
+                }
+                if (ocrMessage.isNotBlank()) Text(ocrMessage, fontSize = 11.sp, color = Forest)
+            }
+        }
+        if (ocrText.isNotBlank()) {
+            val drafts = createClozeDrafts(ocrText)
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("متن استخراج‌شده — صفحه " + (pageIndex + 1), fontWeight = FontWeight.Bold)
+                    Text(ocrText, fontSize = 12.sp)
+                    Divider()
+                    Text("تمرین‌های پیشنهادی برای بازبینی والد", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (drafts.isEmpty()) {
+                        Text("از این صفحه جمله کافی برای ساخت تمرین جای‌خالی پیدا نشد. متن را می‌توان دستی بررسی کرد.", fontSize = 11.sp, color = Color.Gray)
+                    } else {
+                        drafts.forEachIndexed { index, draft ->
+                            Text((index + 1).toString() + ". " + draft.first, fontSize = 12.sp)
+                            Text("پاسخ پیشنهادی: " + draft.second, fontSize = 11.sp, color = Forest)
+                        }
+                    }
+                    Text("این تمرین‌ها قاعده‌محور ساخته شده‌اند و قبل از استفاده آموزشی باید توسط والد بررسی شوند؛ OCR ممکن است اشتباه داشته باشد.", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+        }
     }
+}
+
+private fun ocrTextFile(pdfFile: File, pageNumber: Int): File =
+    File(pdfFile.parentFile, pdfFile.nameWithoutExtension + "_ocr/page-" + pageNumber.toString().padStart(4, '0') + ".txt")
+
+private fun createClozeDrafts(text: String): List<Pair<String, String>> {
+    val stopWords = setOf("برای", "است", "هست", "شود", "شده", "این", "آن", "های", "هایی", "کرد", "کنند", "دارد", "دارند", "بود", "باشند", "می", "از", "به", "در", "با", "که", "را", "و", "یا", "اگر", "اما", "هم", "یک", "روی", "پس")
+    return text.split(Regex("[.!؟\\n]+"))
+        .map { it.trim().replace(Regex("\\s+"), " ") }
+        .filter { it.length in 40..260 }
+        .mapNotNull { sentence ->
+            val answer = Regex("[\\u0600-\\u06FF]{3,}").findAll(sentence)
+                .map { it.value.trim('،', '؛', ':', '(', ')', '[', ']') }
+                .filter { it.length in 4..12 && it !in stopWords }
+                .maxByOrNull { it.length } ?: return@mapNotNull null
+            sentence.replaceFirst(answer, "…………") to answer
+        }
+        .distinctBy { it.first }
+        .take(3)
 }
 
 @Composable
