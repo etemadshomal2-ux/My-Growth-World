@@ -1,10 +1,12 @@
 package ir.mygrowthworld.app
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.crypto.Cipher
 
 class BasicAppTest {
     @Test
@@ -481,6 +483,50 @@ class BasicAppTest {
     @Test
     fun parentReportRejectsNegativeMistakeLimit() {
         assertTrue(runCatching { mostFrequentMistakes(emptyList(), -1) }.isFailure)
+    }
+
+    @Test
+    fun backupCipherAuthenticatesPayloadAndRejectsWrongPasswordOrTampering() {
+        val password = "safe-growth-backup-2026".toCharArray()
+        val wrongPassword = "another-backup-pass-2026".toCharArray()
+        val salt = ByteArray(16) { it.toByte() }
+        val iv = ByteArray(12) { (it + 1).toByte() }
+        val header = "MYGWBACKUP-header-v1".toByteArray()
+        val plaintext = "تنظیمات کودک و کتاب‌های واردشده".toByteArray()
+
+        try {
+            val encrypted = createBackupCipher(Cipher.ENCRYPT_MODE, password, salt, iv, header).doFinal(plaintext)
+            val decrypted = createBackupCipher(Cipher.DECRYPT_MODE, password, salt, iv, header).doFinal(encrypted)
+            assertArrayEquals(plaintext, decrypted)
+
+            val tampered = encrypted.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            assertTrue(runCatching {
+                createBackupCipher(Cipher.DECRYPT_MODE, password, salt, iv, header).doFinal(tampered)
+            }.isFailure)
+            assertTrue(runCatching {
+                createBackupCipher(Cipher.DECRYPT_MODE, wrongPassword, salt, iv, header).doFinal(encrypted)
+            }.isFailure)
+        } finally {
+            password.fill(0.toChar())
+            wrongPassword.fill(0.toChar())
+        }
+    }
+
+    @Test
+    fun backupArchivePathValidationRejectsTraversalAndUnexpectedEntries() {
+        assertTrue(isSafeBackupPath("book_123.pdf"))
+        assertTrue(isSafeBackupPath("book_123_ocr/page-0001.txt"))
+        assertFalse(isSafeBackupPath("../outside.txt"))
+        assertFalse(isSafeBackupPath("book_123/../../outside.txt"))
+        assertFalse(isSafeBackupPath("C:/outside.txt"))
+        assertFalse(isSafeBackupPath("folder\\\\outside.txt"))
+
+        assertTrue(isSafeZipEntryName("manifest.txt"))
+        assertTrue(isSafeZipEntryName("preferences.bin"))
+        assertTrue(isSafeZipEntryName("books/book_123.pdf"))
+        assertFalse(isSafeZipEntryName("/absolute.txt"))
+        assertFalse(isSafeZipEntryName("books/../outside.txt"))
+        assertFalse(isSafeZipEntryName("other/private.txt"))
     }
 
 }
