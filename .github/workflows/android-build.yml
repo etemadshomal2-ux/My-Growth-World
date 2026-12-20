@@ -40,4 +40,3 @@ jobs:
           retention-days: 30
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
-        continue-on-error: true
