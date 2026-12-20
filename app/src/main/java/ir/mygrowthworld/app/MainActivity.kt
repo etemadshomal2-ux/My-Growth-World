@@ -681,7 +681,6 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     var ocrSaving by remember(file.absolutePath) { mutableStateOf(false) }
     var pageRestored by remember(file.absolutePath) { mutableStateOf(false) }
     val progressKey = remember(file.absolutePath) { intPreferencesKey("book_last_page_" + file.nameWithoutExtension) }
-    val readerPrefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(file.absolutePath) {
@@ -796,17 +795,33 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                     }
                     Text(speech.status, fontSize = 10.sp, color = Color.Gray)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { ocrEditing = !ocrEditing }, modifier = Modifier.weight(1f)) {
-                            Text(if (ocrEditing) "پایان ویرایش" else "اصلاح متن OCR")
+                        OutlinedButton(
+                            onClick = {
+                                if (ocrEditing) {
+                                    val savedPage = pageIndex + 1
+                                    scope.launch {
+                                        ocrText = withContext(Dispatchers.IO) {
+                                            ocrTextFile(file, savedPage).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.take(20000) ?: ""
+                                        }
+                                        ocrEditing = false
+                                    }
+                                } else {
+                                    ocrEditing = true
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (ocrEditing) "لغو تغییرات" else "اصلاح متن OCR")
                         }
                         Button(
                             onClick = {
+                                val pageToSave = pageIndex + 1
                                 scope.launch {
                                     ocrSaving = true
                                     val editedText = ocrText.take(20000)
                                     runCatching {
                                         withContext(Dispatchers.IO) {
-                                            val target = ocrTextFile(file, pageIndex + 1)
+                                            val target = ocrTextFile(file, pageToSave)
                                             target.parentFile?.mkdirs()
                                             target.writeText(editedText, Charsets.UTF_8)
                                         }
