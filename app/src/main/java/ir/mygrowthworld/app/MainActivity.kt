@@ -57,6 +57,7 @@ private val PIN_HASH = stringPreferencesKey("parent_pin_hash")
 private val FAILURES = intPreferencesKey("parent_pin_failures")
 private val LOCK_UNTIL = longPreferencesKey("parent_pin_lock_until")
 private val SCHOOL_MODE = stringPreferencesKey("school_mode")
+private val CUSTOM_TASKS = stringPreferencesKey("custom_tasks")
 private val PRACTICE_COUNT = intPreferencesKey("practice_count")
 private val CORRECT_COUNT = intPreferencesKey("correct_count")
 private const val TASK_PREFIX = "task_"
@@ -248,9 +249,33 @@ private fun GrowthApp(context: Context) {
                             onBack = { selectedBook = null; page = "کتابخانه" }
                         )
                     } ?: run { page = "کتابخانه" }
-                    "برنامه" -> SchedulePage(done, mode) { task, checked ->
-                        scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
-                    }
+                    "برنامه" -> SchedulePage(
+                        done = done,
+                        mode = mode,
+                        scheduleTasks = tasks + (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() },
+                        onToggle = { task, checked ->
+                            scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
+                        },
+                        onAddTask = { newTask ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    val existing = (it[CUSTOM_TASKS] ?: "").split("\n").map { value -> value.trim() }.filter { value -> value.isNotBlank() }
+                                    if (newTask !in tasks && newTask !in existing && existing.size < 20) {
+                                        it[CUSTOM_TASKS] = (existing + newTask).joinToString("\n")
+                                    }
+                                }
+                            }
+                        },
+                        onRemoveTask = { removed ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    val existing = (it[CUSTOM_TASKS] ?: "").split("\n").map { value -> value.trim() }.filter { value -> value.isNotBlank() && value != removed }
+                                    it[CUSTOM_TASKS] = existing.joinToString("\n")
+                                    it.remove(booleanPreferencesKey(TASK_PREFIX + today + "_" + removed))
+                                }
+                            }
+                        }
+                    )
                     "تمرین" -> PracticePage(lesson) { correct,total ->
                         scope.launch {
                             context.dataStore.edit {
@@ -680,7 +705,15 @@ private fun PinLoginPage(pin: String, onPin: (String) -> Unit, message: String, 
 
 
 @Composable
-private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boolean) -> Unit) {
+private fun SchedulePage(
+    done: Set<String>,
+    mode: String,
+    scheduleTasks: List<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onAddTask: (String) -> Unit,
+    onRemoveTask: (String) -> Unit
+) {
+    var newTask by remember { mutableStateOf("") }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(22.dp)) {
@@ -696,13 +729,33 @@ private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boo
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("پیشرفت امروز", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("${done.size} از ${tasks.size}", color = Forest, fontWeight = FontWeight.Bold)
+                        Text("${done.size} از ${scheduleTasks.size}", color = Forest, fontWeight = FontWeight.Bold)
                     }
-                    LinearProgressIndicator(progress = { (done.size.toFloat() / tasks.size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Forest, trackColor = Color(0xFFE8ECE9))
+                    LinearProgressIndicator(progress = { if (scheduleTasks.isEmpty()) 0f else (done.size.toFloat() / scheduleTasks.size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Forest, trackColor = Color(0xFFE8ECE9))
                 }
             }
         }
-        items(tasks) { task ->
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("افزودن کار دلخواه", fontWeight = FontWeight.Bold, color = Ink, fontSize = 13.sp)
+                    OutlinedTextField(
+                        value = newTask,
+                        onValueChange = { newTask = it.take(60) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("مثلاً تمرین نقاشی یا مرور علوم") }
+                    )
+                    Button(
+                        onClick = { val value = newTask.trim(); if (value.isNotEmpty()) { onAddTask(value); newTask = "" } },
+                        enabled = newTask.trim().isNotEmpty() && scheduleTasks.size < 28,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("افزودن به برنامه امروز") }
+                    Text("تا ۲۰ فعالیت دلخواه می‌توانی اضافه کنی.", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+        }
+        items(scheduleTasks) { task ->
             val checked = task in done
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (checked) Color(0xFFEAF1EC) else Color.White), shape = RoundedCornerShape(15.dp)) {
                 Row(Modifier.fillMaxWidth().clickable { onToggle(task, !checked) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -710,10 +763,13 @@ private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boo
                     Spacer(Modifier.width(8.dp))
                     Text(task, Modifier.weight(1f), fontSize = 13.sp, color = Ink, fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal)
                     if (checked) Icon(Icons.Default.CheckCircle, contentDescription = "انجام شد", tint = Forest)
+                    if (task !in tasks) IconButton(onClick = { onRemoveTask(task) }) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "حذف فعالیت دلخواه", tint = Color(0xFFB05B68))
+                    }
                 }
             }
         }
-        item { Text("برنامه پیشنهادی قابل تنظیم در نسخه‌های بعدی است؛ این فهرست فعلاً الگوی روزانه ساده است.", fontSize = 10.sp, color = Color.Gray) }
+        item { Text("فعالیت‌های پیش‌فرض و دلخواه روی همین گوشی ذخیره می‌شوند.", fontSize = 10.sp, color = Color.Gray) }
     }
 }
 
