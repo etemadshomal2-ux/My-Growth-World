@@ -441,7 +441,7 @@ class BasicAppTest {
         }.isFailure)
         assertTrue(runCatching {
             encodeBackupSettings(listOf(BackupSetting("invalid", "i", listOf("عدد نیست"))))
-        }.isSuccess)
+        }.isFailure)
         assertTrue(runCatching {
             decodeBackupSettings(byteArrayOf(0, 0, 0, 1, 0, 0, 0, 3, 97, 98, 99))
         }.isFailure)
