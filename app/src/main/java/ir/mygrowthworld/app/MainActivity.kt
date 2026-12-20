@@ -332,8 +332,10 @@ private fun BookLibraryPage(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("کتاب‌های رسمی پایه چهارم را از منبع رسمی دریافت کن و سپس اینجا وارد کن.", fontSize = 13.sp)
-                    Button(onClick = onOfficialSource, modifier = Modifier.fillMaxWidth()) { Text("رفتن به پایگاه رسمی کتاب‌های درسی") }
+                    Text("فهرست کتاب‌های پایه چهارم — سال تحصیلی ۱۴۰۵–۱۴۰۶", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("آموزش قرآن • هدیه‌های آسمان • فارسی • نگارش فارسی • ریاضی • علوم تجربی • مطالعات اجتماعی", fontSize = 12.sp)
+                    Text("نسخه PDF را از پایگاه رسمی دریافت کن؛ سپس از دکمه واردسازی، فایل را به کتابخانه آفلاین اضافه کن.", fontSize = 12.sp)
+                    Button(onClick = onOfficialSource, modifier = Modifier.fillMaxWidth()) { Text("بازکردن پایگاه رسمی کتاب‌های درسی") }
                     OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("انتخاب و واردسازی PDF از گوشی") }
                     Text("فایل‌ها در حافظه خصوصی برنامه ذخیره می‌شوند و برای مطالعه بعدی به اینترنت نیاز ندارند.", fontSize = 11.sp, color = Color.Gray)
                 }
