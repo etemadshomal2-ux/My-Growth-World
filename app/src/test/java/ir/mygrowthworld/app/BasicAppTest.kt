@@ -88,7 +88,7 @@ class BasicAppTest {
     @Test
     fun persianSpeechTextHandlesShortEmptyAndWhitespaceOnlyInput() {
         assertTrue(splitPersianSpeechText("").isEmpty())
-        assertTrue(splitPersianSpeechText("   \\n  ").isEmpty())
+        assertTrue(splitPersianSpeechText("   " + System.lineSeparator() + "  ").isEmpty())
         assertEquals(listOf("سلام آوا"), splitPersianSpeechText("  سلام   آوا  "))
     }
 
