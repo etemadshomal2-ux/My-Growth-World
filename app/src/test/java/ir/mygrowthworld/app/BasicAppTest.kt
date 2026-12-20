@@ -452,6 +452,8 @@ class BasicAppTest {
     @Test
     fun backupPasswordRequiresMinimumLengthLettersAndNumbers() {
         assertTrue(validateBackupPassword("growthworld2026".toCharArray()))
+        assertTrue(validateBackupPassword("helloWorld12".toCharArray()))
+        assertFalse(validateBackupPassword("hello123456".toCharArray()))
         assertFalse(validateBackupPassword("short1".toCharArray()))
         assertFalse(validateBackupPassword("longpasswordonly".toCharArray()))
         assertFalse(validateBackupPassword("123456789012".toCharArray()))
