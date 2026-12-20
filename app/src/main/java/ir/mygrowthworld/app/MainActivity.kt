@@ -245,6 +245,39 @@ internal fun serializeWeeklyPlan(items: List<WeeklyPlanItem>): String =
 
 internal data class BookEntry(val filename: String, val title: String, val subject: String)
 
+internal data class BookBookmark(val page: Int, val title: String)
+
+internal fun parseBookBookmarks(serialized: String): List<BookBookmark> =
+    serialized.lineSequence().take(50).mapNotNull { line ->
+        val parts = line.split('|', limit = 2)
+        if (parts.size != 2) return@mapNotNull null
+        val page = parts[0].toIntOrNull() ?: return@mapNotNull null
+        if (page < 1) return@mapNotNull null
+        val title = runCatching {
+            String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8).trim()
+        }.getOrNull() ?: return@mapNotNull null
+        if (title.isBlank() || title.length > 60) return@mapNotNull null
+        BookBookmark(page, title)
+    }.distinctBy { it.page }.sortedBy { it.page }.toList()
+
+internal fun upsertBookBookmark(bookmarks: List<BookBookmark>, bookmark: BookBookmark): List<BookBookmark> {
+    if (bookmark.page < 1 || bookmark.title.isBlank() || bookmark.title.length > 60) return bookmarks
+    val current = bookmarks.filterNot { it.page == bookmark.page }
+    if (current.size >= 50) return current.sortedBy { it.page }
+    return (current + bookmark).distinctBy { it.page }.sortedBy { it.page }
+}
+
+internal fun serializeBookBookmarks(bookmarks: List<BookBookmark>): String =
+    bookmarks.asSequence()
+        .filter { it.page >= 1 && it.title.isNotBlank() && it.title.length <= 60 }
+        .distinctBy { it.page }
+        .take(50)
+        .sortedBy { it.page }
+        .joinToString("\n") { bookmark ->
+            val encodedTitle = Base64.getUrlEncoder().withoutPadding().encodeToString(bookmark.title.trim().toByteArray(Charsets.UTF_8))
+            bookmark.page.toString() + "|" + encodedTitle
+        }
+
 internal const val UNASSIGNED_BOOK_SUBJECT = "بدون دسته‌بندی"
 internal val bookSubjectNames = listOf(
     "آموزش قرآن",
@@ -486,6 +519,7 @@ private fun GrowthApp(context: Context) {
                                     it.remove(stringPreferencesKey(BOOK_PREFIX + filename))
                                     it.remove(stringPreferencesKey(BOOK_SUBJECT_PREFIX + filename))
                                     it.remove(intPreferencesKey("book_last_page_" + File(filename).nameWithoutExtension))
+                                    it.remove(stringPreferencesKey("bookmark_entries_" + File(filename).nameWithoutExtension))
                                 }
                                 if (selectedBook?.first == filename) {
                                     selectedBook = null
@@ -819,6 +853,11 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     var ocrSaving by remember(file.absolutePath) { mutableStateOf(false) }
     var pageRestored by remember(file.absolutePath) { mutableStateOf(false) }
     val progressKey = remember(file.absolutePath) { intPreferencesKey("book_last_page_" + file.nameWithoutExtension) }
+    val bookmarkKey = remember(file.absolutePath) { stringPreferencesKey("bookmark_entries_" + file.nameWithoutExtension) }
+    val bookmarkPreferences by context.dataStore.data.collectAsState(initial = emptyPreferences())
+    val bookmarks = remember(bookmarkPreferences[bookmarkKey]) { parseBookBookmarks(bookmarkPreferences[bookmarkKey] ?: "") }
+    var bookmarkTitle by remember(file.absolutePath) { mutableStateOf("") }
+    var bookmarkMessage by remember(file.absolutePath) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(file.absolutePath) {
@@ -878,6 +917,73 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
             OutlinedButton(onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) }, enabled = pageRestored && pageIndex > 0) { Text("صفحه قبل") }
             Text(if (pageCount > 0) "صفحه " + (pageIndex + 1) + " از " + pageCount else "در حال آماده‌سازی", fontSize = 12.sp)
             OutlinedButton(onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) }, enabled = pageRestored && pageCount > 0 && pageIndex < pageCount - 1) { Text("صفحه بعد") }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("نشانک‌های این کتاب", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = bookmarkTitle,
+                        onValueChange = { bookmarkTitle = it.take(60) },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("نام نشانک؛ مثلاً درس اول") }
+                    )
+                    Button(
+                        onClick = {
+                            val titleToSave = bookmarkTitle.trim().ifBlank { "صفحه " + (pageIndex + 1) }
+                            scope.launch {
+                                runCatching {
+                                    context.dataStore.edit { preferences ->
+                                        val current = parseBookBookmarks(preferences[bookmarkKey] ?: "")
+                                        preferences[bookmarkKey] = serializeBookBookmarks(
+                                            upsertBookBookmark(current, BookBookmark(pageIndex + 1, titleToSave))
+                                        )
+                                    }
+                                }.onSuccess {
+                                    bookmarkTitle = ""
+                                    bookmarkMessage = "نشانک صفحه " + (pageIndex + 1) + " ذخیره شد."
+                                }.onFailure {
+                                    bookmarkMessage = "ذخیره نشانک انجام نشد."
+                                }
+                            }
+                        },
+                        enabled = pageRestored && pageCount > 0 && (bookmarks.size < 50 || bookmarks.any { it.page == pageIndex + 1 })
+                    ) { Text("ذخیره") }
+                }
+                if (bookmarks.isEmpty()) {
+                    Text("هنوز نشانکی برای این کتاب ثبت نشده است.", fontSize = 10.sp, color = Color.Gray)
+                } else {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        bookmarks.forEach { bookmark ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF3F6F3)), shape = RoundedCornerShape(12.dp)) {
+                                Column(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    TextButton(
+                                        onClick = { pageIndex = (bookmark.page - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)) },
+                                        enabled = pageCount > 0
+                                    ) {
+                                        Text(bookmark.title + " · " + bookmark.page, fontSize = 10.sp)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            scope.launch {
+                                                context.dataStore.edit { preferences ->
+                                                    preferences[bookmarkKey] = serializeBookBookmarks(
+                                                        parseBookBookmarks(preferences[bookmarkKey] ?: "").filterNot { it.page == bookmark.page }
+                                                    )
+                                                }
+                                            }
+                                            bookmarkMessage = "نشانک حذف شد."
+                                        }
+                                    ) { Text("حذف", fontSize = 9.sp, color = Color(0xFFB05B68)) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (bookmarkMessage.isNotBlank()) Text(bookmarkMessage, fontSize = 10.sp, color = Forest)
+                Text("حداکثر ۵۰ نشانک برای هر کتاب؛ نشانک‌ها فقط روی همین گوشی ذخیره می‌شوند.", fontSize = 10.sp, color = Color.Gray)
+            }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
