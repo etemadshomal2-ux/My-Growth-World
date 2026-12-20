@@ -1069,7 +1069,7 @@ private fun GrowthApp(context: Context) {
                         done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, validMistakeRecords, weeklyActivity,
                         lessons.map { item -> Triple(item.title, prefs[intPreferencesKey("lesson_attempt_" + item.title)] ?: 0, prefs[intPreferencesKey("lesson_correct_" + item.title)] ?: 0) },
                         weeklyLearningReport, monthlyLearningReport,
-                        speech.status,
+                        if (speech.enabled) speech.status else "صدای آوا با تنظیم والدین خاموش است.",
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { page = "پشتیبان" },
                         dailyStudyLimitMinutes,
