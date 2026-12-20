@@ -20,7 +20,7 @@ jobs:
           gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
       - name: Build debug APK
-        run: gradle --no-daemon clean assembleDebug
+        run: gradle --no-daemon clean testDebugUnitTest lintDebug assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: my-growth-world-debug-apk
