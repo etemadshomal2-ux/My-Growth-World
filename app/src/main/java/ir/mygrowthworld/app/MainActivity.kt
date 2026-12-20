@@ -1,5 +1,6 @@
 package ir.mygrowthworld.app
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.speech.tts.TextToSpeech
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -60,7 +62,7 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-private val Context.dataStore by preferencesDataStore(name = "growth_world")
+internal val Context.dataStore by preferencesDataStore(name = "growth_world")
 private val PIN_SALT = stringPreferencesKey("parent_pin_salt")
 private val PIN_HASH = stringPreferencesKey("parent_pin_hash")
 private val FAILURES = intPreferencesKey("parent_pin_failures")
@@ -497,6 +499,24 @@ private fun GrowthApp(context: Context) {
     var dataManagementMessage by remember { mutableStateOf("") }
     var dataManagementBusy by remember { mutableStateOf(false) }
     var studyLimitMessage by remember { mutableStateOf("") }
+    var reminderPermissionMessage by remember { mutableStateOf("") }
+    var reminderPermissionRequestPending by remember { mutableStateOf(false) }
+    val weeklyReminderPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val shouldEnable = reminderPermissionRequestPending
+        reminderPermissionRequestPending = false
+        if (shouldEnable) {
+            if (granted) {
+                reminderPermissionMessage = ""
+                scope.launch {
+                    context.dataStore.edit { it[WEEKLY_REMINDERS_ENABLED] = true }
+                }
+            } else {
+                reminderPermissionMessage = "مجوز اعلان داده نشد؛ برای فعال‌سازی یادآوری، مجوز اعلان برنامه را در تنظیمات Android روشن کن."
+            }
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) appInForeground = true
@@ -582,6 +602,15 @@ private fun GrowthApp(context: Context) {
     val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().filter { it !in defaultTasks }
     val scheduleTasks = defaultTasks + customTasks
     val weeklyPlan = remember(prefs[WEEKLY_PLAN]) { parseWeeklyPlan(prefs[WEEKLY_PLAN] ?: "") }
+    val weeklyRemindersEnabled = prefs[WEEKLY_REMINDERS_ENABLED] ?: false
+    val weeklyReminderStatus = reminderPermissionMessage.ifBlank {
+        weeklyReminderPermissionStatus(context, weeklyRemindersEnabled)
+    }
+    LaunchedEffect(weeklyPlan, weeklyRemindersEnabled, appInForeground) {
+        if (appInForeground) {
+            WeeklyReminderScheduler.refresh(context, weeklyPlan, weeklyRemindersEnabled)
+        }
+    }
     val mistakeRecords = remember(prefs[MISTAKE_RECORDS]) { parseMistakeRecords(prefs[MISTAKE_RECORDS] ?: "") }
     val validMistakeRecords = mistakeRecords.filter { record ->
         lessons.firstOrNull { it.title == record.lessonTitle }?.questions?.any { it.prompt == record.questionPrompt } == true
@@ -1119,7 +1148,24 @@ private fun GrowthApp(context: Context) {
                             scope.launch { context.dataStore.edit { it[SPEECH_RATE] = normalizeSpeechRate(value) } }
                         },
                         { dataManagementMessage = ""; page = "مدیریت داده‌ها" },
-                        { unlocked = false; page = "خانه" }
+                        { unlocked = false; page = "خانه" },
+                        weeklyRemindersEnabled,
+                        weeklyReminderStatus,
+                        { enabled ->
+                            reminderPermissionMessage = ""
+                            if (!enabled) {
+                                scope.launch {
+                                    context.dataStore.edit { it[WEEKLY_REMINDERS_ENABLED] = false }
+                                }
+                            } else if (!hasNotificationRuntimePermission(context)) {
+                                reminderPermissionRequestPending = true
+                                weeklyReminderPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                scope.launch {
+                                    context.dataStore.edit { it[WEEKLY_REMINDERS_ENABLED] = true }
+                                }
+                            }
+                        }
                     ) else { page = "والدین-ورود" }
                 }
             }
@@ -2433,7 +2479,10 @@ private fun ParentPage(
     onSpeechEnabledChange: (Boolean) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onDataManagement: () -> Unit,
-    onLock: () -> Unit
+    onLock: () -> Unit,
+    weeklyRemindersEnabled: Boolean,
+    weeklyReminderStatus: String,
+    onWeeklyRemindersChange: (Boolean) -> Unit
 ) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
@@ -2608,7 +2657,10 @@ private fun ParentPage(
                     onStudyLimitChange = onStudyLimitChange,
                     onPracticeModeChange = onPracticeModeChange,
                     onSpeechEnabledChange = onSpeechEnabledChange,
-                    onSpeechRateChange = onSpeechRateChange
+                    onSpeechRateChange = onSpeechRateChange,
+                    weeklyRemindersEnabled = weeklyRemindersEnabled,
+                    weeklyReminderStatus = weeklyReminderStatus,
+                    onWeeklyRemindersChange = onWeeklyRemindersChange
                 )
             }
             item {
@@ -2622,6 +2674,7 @@ private fun ParentPage(
                         ParentStatus("گزارش خطاهای حل‌نشده", "فعال؛ محدود به ۲۸ سؤال تألیفی فعلی")
                         ParentStatus("زمان مطالعه", "ثبت تعامل صفحه تا ۲ دقیقه پس از آخرین لمس؛ توقف هنگام پس‌زمینه یا خروج")
                         ParentStatus("گزارش هفتگی/ماهانه", "۷ و ۳۰ روز اخیر؛ تلاش و پاسخ به تفکیک درس، بدون ادعای تسلط رسمی")
+                        ParentStatus("یادآوری برنامه", weeklyReminderStatus)
                         ParentStatus("گزارش تحلیلی تسلط", "هنوز معتبر نیست؛ بانک سؤال جامع و تطبیق فصل‌به‌فصل لازم است")
                     }
                 }
@@ -2643,7 +2696,10 @@ private fun ParentLearningControls(
     onStudyLimitChange: (Int) -> Unit,
     onPracticeModeChange: (String) -> Unit,
     onSpeechEnabledChange: (Boolean) -> Unit,
-    onSpeechRateChange: (Float) -> Unit
+    onSpeechRateChange: (Float) -> Unit,
+    weeklyRemindersEnabled: Boolean,
+    weeklyReminderStatus: String,
+    onWeeklyRemindersChange: (Boolean) -> Unit
 ) {
     val progress = if (dailyStudyLimitMinutes <= 0) 0f else {
         (todayStudySeconds.toFloat() / (dailyStudyLimitMinutes * 60f)).coerceIn(0f, 1f)
@@ -2737,6 +2793,22 @@ private fun ParentLearningControls(
                 }
             }
             Text("سرعت و روشن/خاموش بودن صدا روی همین گوشی ذخیره می‌شود. در دسترس بودن گفتار فارسی به موتور و صدای نصب‌شده در Android وابسته است.", fontSize = 10.sp, color = Color.Gray)
+            Divider(color = Color(0xFFEDEFEA))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("یادآوری برنامه هفتگی", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    Text(weeklyReminderStatus, fontSize = 10.sp, color = if (weeklyRemindersEnabled) Forest else Color.Gray)
+                }
+                Switch(
+                    checked = weeklyRemindersEnabled,
+                    onCheckedChange = onWeeklyRemindersChange
+                )
+            }
+            Text(
+                "در زمان هر رویداد ثبت‌شده، یک اعلان روی همین گوشی نمایش داده می‌شود. زمان اعلان تقریبی است و ممکن است مدیریت باتری Android آن را به تأخیر بیندازد.",
+                fontSize = 10.sp,
+                color = Color.Gray
+            )
         }
     }
 }

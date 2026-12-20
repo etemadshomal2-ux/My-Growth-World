@@ -8,6 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import javax.crypto.Cipher
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class BasicAppTest {
     @Test
@@ -735,5 +737,53 @@ class BasicAppTest {
         assertEquals(2_000L, calculateActiveStudyMillis(5_000L, 0L, 2_000L))
     }
 
+    @Test
+    fun weeklyReminderSelectsTheSoonestFutureEvent() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val now = ZonedDateTime.of(2026, 12, 23, 15, 0, 0, 0, zone)
+        val items = listOf(
+            WeeklyPlanItem(4, "16:00", "امروز"),
+            WeeklyPlanItem(4, "14:00", "گذشته"),
+            WeeklyPlanItem(5, "08:00", "فردا")
+        )
+
+        val next = nextWeeklyReminder(items, now)
+
+        assertEquals("امروز", next?.item?.title)
+        assertEquals(ZonedDateTime.of(2026, 12, 23, 16, 0, 0, 0, zone), next?.scheduledAt)
+    }
+
+    @Test
+    fun weeklyReminderMovesPastOrEqualEventsToNextWeek() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val now = ZonedDateTime.of(2026, 12, 23, 14, 0, 0, 0, zone)
+        val items = listOf(
+            WeeklyPlanItem(4, "14:00", "همین لحظه"),
+            WeeklyPlanItem(4, "13:59", "گذشته")
+        )
+
+        val next = nextWeeklyReminder(items, now)
+
+        assertEquals("همین لحظه", next?.item?.title)
+        assertEquals(ZonedDateTime.of(2026, 12, 30, 14, 0, 0, 0, zone), next?.scheduledAt)
+    }
+
+    @Test
+    fun weeklyReminderSkipsInvalidItemsAndReturnsNullForEmptyPlan() {
+        val now = ZonedDateTime.of(2026, 12, 23, 15, 0, 0, 0, ZoneId.of("UTC"))
+
+        assertEquals(null, nextWeeklyReminder(emptyList(), now))
+        assertEquals(
+            null,
+            nextWeeklyReminder(
+                listOf(
+                    WeeklyPlanItem(9, "16:00", "روز نامعتبر"),
+                    WeeklyPlanItem(2, "25:90", "ساعت نامعتبر"),
+                    WeeklyPlanItem(3, "16:00", "   ")
+                ),
+                now
+            )
+        )
+    }
 
 }
