@@ -2,6 +2,7 @@ package ir.mygrowthworld.app
 
 import android.content.Context
 import android.content.Intent
+import android.speech.tts.TextToSpeech
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.graphics.Bitmap
@@ -81,6 +82,112 @@ class MainActivity : ComponentActivity() {
 internal data class QuizQuestion(val prompt:String,val options:List<String>,val correctIndex:Int,val explanation:String)
 internal fun calculateAccuracyPercent(correct:Int,total:Int):Int = if(total<=0) 0 else ((correct.coerceIn(0,total).toFloat()/total)*100).toInt()
 internal fun calculateQuizScore(questions:List<QuizQuestion>,selectedAnswers:List<Int>):Int = questions.indices.count { i -> selectedAnswers.getOrNull(i)==questions[i].correctIndex }
+internal fun splitPersianSpeechText(input: String, maxChunkSize: Int = 3000): List<String> {
+    require(maxChunkSize > 0) { "maxChunkSize must be positive" }
+    val normalized = input.replace(Regex("\\s+"), " ").trim().take(12000)
+    if (normalized.isBlank()) return emptyList()
+    val chunks = mutableListOf<String>()
+    var remaining = normalized
+    while (remaining.length > maxChunkSize) {
+        var splitAt = remaining.lastIndexOf(' ', maxChunkSize)
+        if (splitAt <= 0) splitAt = maxChunkSize
+        chunks += remaining.substring(0, splitAt).trim()
+        remaining = remaining.substring(if (splitAt < remaining.length && remaining[splitAt] == ' ') splitAt + 1 else splitAt).trimStart()
+    }
+    if (remaining.isNotBlank()) chunks += remaining
+    return chunks
+}
+
+internal class PersianSpeechController(context: Context) {
+    private val appContext = context.applicationContext
+    private var engine: TextToSpeech? = null
+    private var generation = 0
+
+    var available by mutableStateOf(false)
+        private set
+    var status by mutableStateOf("در حال بررسی صدای فارسی گوشی…")
+        private set
+
+    init {
+        initializeEngine()
+    }
+
+    private fun initializeEngine() {
+        val token = ++generation
+        available = false
+        status = "در حال بررسی صدای فارسی گوشی…"
+        engine = runCatching {
+            TextToSpeech(appContext) { result ->
+                if (token != generation) return@TextToSpeech
+                val current = engine
+                if (current == null || result != TextToSpeech.SUCCESS) {
+                    available = false
+                    status = "موتور گفتار گوشی آماده نیست."
+                    return@TextToSpeech
+                }
+                val localPersianVoice = runCatching {
+                    current.voices.orEmpty()
+                        .filter { it.locale.language.equals("fa", ignoreCase = true) && !it.isNetworkConnectionRequired }
+                        .sortedByDescending { it.locale.country.equals("IR", ignoreCase = true) }
+                        .firstOrNull()
+                }.getOrNull()
+                if (localPersianVoice == null) {
+                    available = false
+                    status = "صدای فارسی آفلاین نصب نیست؛ از تنظیمات گفتار گوشی داده فارسی را نصب و دوباره بررسی کن."
+                    return@TextToSpeech
+                }
+                val voiceResult = runCatching { current.setVoice(localPersianVoice) }.getOrDefault(TextToSpeech.ERROR)
+                available = voiceResult == TextToSpeech.SUCCESS
+                status = if (available) {
+                    "صدای فارسی آفلاین آماده است."
+                } else {
+                    "صدای فارسی پیدا شد، اما موتور گوشی نتوانست آن را فعال کند."
+                }
+                if (available) current.setSpeechRate(0.9f)
+            }
+        }.onFailure {
+            available = false
+            status = "راه‌اندازی موتور گفتار انجام نشد."
+        }.getOrNull()
+    }
+
+    fun refresh() {
+        generation++
+        engine?.stop()
+        engine?.shutdown()
+        engine = null
+        initializeEngine()
+    }
+
+    fun speak(text: String) {
+        val current = engine ?: return
+        if (!available) return
+        val chunks = splitPersianSpeechText(text)
+        chunks.forEachIndexed { index, chunk ->
+            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val result = current.speak(chunk, queueMode, null, "my-growth-world-" + generation + "-" + System.nanoTime() + "-" + index)
+            if (result == TextToSpeech.ERROR) {
+                status = "پخش صدا از موتور گوشی با خطا روبه‌رو شد."
+                available = false
+                current.stop()
+                return
+            }
+        }
+    }
+
+    fun stop() {
+        engine?.stop()
+    }
+
+    fun close() {
+        generation++
+        engine?.stop()
+        engine?.shutdown()
+        engine = null
+        available = false
+    }
+}
+
 internal data class WeeklyPlanItem(val day: Int, val time: String, val title: String)
 
 private const val MAX_WEEKLY_PLAN_ITEMS = 50
@@ -189,6 +296,19 @@ private val weekDayNames = listOf("شنبه", "یکشنبه", "دوشنبه", "�
 private fun GrowthApp(context: Context) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val speech = remember(context.applicationContext) { PersianSpeechController(context.applicationContext) }
+    var speechInstallMessage by remember { mutableStateOf("") }
+    DisposableEffect(speech) {
+        onDispose { speech.close() }
+    }
+    val openSpeechDataSettings = {
+        runCatching {
+            context.startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            speechInstallMessage = ""
+        }.onFailure {
+            speechInstallMessage = "تنظیمات نصب داده گفتار در این گوشی در دسترس نیست."
+        }
+    }
     val prefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
     var page by remember { mutableStateOf("خانه") }
     var unlocked by remember { mutableStateOf(false) }
@@ -201,6 +321,7 @@ private fun GrowthApp(context: Context) {
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) speech.stop()
             if (event == Lifecycle.Event.ON_STOP && page.startsWith("والدین")) {
                 unlocked = false
                 page = "خانه"
@@ -286,7 +407,7 @@ private fun GrowthApp(context: Context) {
                     }
                 }
                 when (page) {
-                    "خانه" -> HomePage(done.size, scheduleTasks.size) { lesson = it; page = "تمرین" }
+                    "خانه" -> HomePage(done.size, scheduleTasks.size, speech, speechInstallMessage, openSpeechDataSettings) { lesson = it; page = "تمرین" }
                     "درس‌ها" -> LessonsPage { lesson = it; page = "تمرین" }
                     "کتابخانه" -> BookLibraryPage(
                         books = books,
@@ -308,6 +429,7 @@ private fun GrowthApp(context: Context) {
                             context = context,
                             file = File(context.filesDir, "books/" + book.first),
                             title = book.second,
+                            speech = speech,
                             onBack = { selectedBook = null; page = "کتابخانه" }
                         )
                     } ?: run { page = "کتابخانه" }
@@ -366,7 +488,7 @@ private fun GrowthApp(context: Context) {
                             }
                         }
                     )
-                    "تمرین" -> PracticePage(lesson) { correct,total ->
+                    "تمرین" -> PracticePage(lesson, speech) { correct,total ->
                         scope.launch {
                             context.dataStore.edit {
                                 it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + total
@@ -423,6 +545,7 @@ private fun GrowthApp(context: Context) {
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
                         done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, weeklyActivity,
                         lessons.map { item -> Triple(item.title, prefs[intPreferencesKey("lesson_attempt_" + item.title)] ?: 0, prefs[intPreferencesKey("lesson_correct_" + item.title)] ?: 0) },
+                        speech.status,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { unlocked = false; page = "خانه" }
                     ) else { page = "والدین-ورود" }
@@ -544,7 +667,7 @@ private fun BookLibraryPage(
 }
 
 @Composable
-private fun PdfReaderPage(context: Context, file: File, title: String, onBack: () -> Unit) {
+private fun PdfReaderPage(context: Context, file: File, title: String, speech: PersianSpeechController, onBack: () -> Unit) {
     var pageIndex by remember(file.absolutePath) { mutableIntStateOf(0) }
     var pageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
     var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
@@ -648,6 +771,11 @@ private fun PdfReaderPage(context: Context, file: File, title: String, onBack: (
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("متن استخراج‌شده — صفحه " + (pageIndex + 1), fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { speech.speak(ocrText) }, enabled = speech.available, modifier = Modifier.weight(1f)) { Text("خواندن متن") }
+                        OutlinedButton(onClick = { speech.stop() }) { Text("توقف صدا") }
+                    }
+                    Text(speech.status, fontSize = 10.sp, color = Color.Gray)
                     Text(ocrText, fontSize = 12.sp)
                     Divider()
                     Text("تمرین‌های پیشنهادی برای بازبینی والد", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -687,8 +815,34 @@ private fun createClozeDrafts(text: String): List<Pair<String, String>> {
 
 
 @Composable
-private fun HomePage(done: Int, total: Int, onLesson: (Lesson) -> Unit) {
+private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, speechInstallMessage: String, onInstallSpeech: () -> Unit, onLesson: (Lesson) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("صدای آوا 🎧", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text(speech.status, fontSize = 11.sp, color = if (speech.available) Forest else Color.Gray)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { speech.speak("سلام قهرمان کوچولو. من آوا هستم. امروز با آرامش و شادی یک قدم تازه برمی‌داریم.") },
+                            enabled = speech.available,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("شنیدن خوشامدگویی") }
+                        OutlinedButton(onClick = { speech.stop() }) { Text("توقف") }
+                    }
+                    if (!speech.available) {
+                        Text("برای خواندن فارسی بدون اینترنت، باید صدای فارسی محلی در موتور گفتار گوشی نصب باشد.", fontSize = 10.sp, color = Ink)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = onInstallSpeech, modifier = Modifier.weight(1f)) { Text("تنظیم داده گفتار", fontSize = 10.sp) }
+                            TextButton(onClick = { speech.refresh() }) { Text("بررسی دوباره", fontSize = 10.sp) }
+                        }
+                    } else {
+                        TextButton(onClick = { speech.refresh() }) { Text("بررسی دوباره موتور گفتار") }
+                    }
+                    if (speechInstallMessage.isNotBlank()) Text(speechInstallMessage, fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(26.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -958,7 +1112,7 @@ private fun SchedulePage(
 }
 
 @Composable
-private fun PracticePage(lesson:Lesson,onFinish:(Int,Int)->Unit) {
+private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(Int,Int)->Unit) {
  val questions=lesson.questions
  var questionIndex by remember(lesson.title) { mutableIntStateOf(0) }
  var selected by remember(lesson.title) { mutableIntStateOf(-1) }
@@ -990,6 +1144,10 @@ private fun PracticePage(lesson:Lesson,onFinish:(Int,Int)->Unit) {
      Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
       Text("با دقت بخوان 🌼",fontSize=12.sp,fontWeight=FontWeight.Bold,color=Forest)
       Text(question.prompt,fontSize=15.sp,fontWeight=FontWeight.SemiBold,color=Ink)
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+       OutlinedButton(onClick={ speech.speak(question.prompt + ". گزینه‌ها: " + question.options.joinToString(". ")) },enabled=speech.available,modifier=Modifier.weight(1f)) { Text("شنیدن سؤال و گزینه‌ها",fontSize=10.sp) }
+       OutlinedButton(onClick={ speech.stop() }) { Text("توقف",fontSize=10.sp) }
+      }
       question.options.forEachIndexed { index,option ->
        val isCorrect=answerChecked && index==question.correctIndex
        val isWrong=answerChecked && index==selected && selected!=question.correctIndex
@@ -1012,6 +1170,10 @@ private fun PracticePage(lesson:Lesson,onFinish:(Int,Int)->Unit) {
        val isCorrect=selected==question.correctIndex
        Text(if(isCorrect) "آفرین! پاسخ درست بود 🌟" else "اشکالی ندارد؛ با توضیح آوا یاد می‌گیریم 🌱",fontWeight=FontWeight.Bold,color=Forest,fontSize=13.sp)
        Text(question.explanation,fontSize=12.sp,color=Ink)
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick={ speech.speak(question.explanation) },enabled=speech.available,modifier=Modifier.weight(1f)) { Text("شنیدن توضیح آوا",fontSize=10.sp) }
+        OutlinedButton(onClick={ speech.stop() }) { Text("توقف",fontSize=10.sp) }
+       }
        Button(onClick={
         if(questionIndex==questions.lastIndex) finished=true
         else { questionIndex++; selected=-1; answerChecked=false }
@@ -1068,7 +1230,7 @@ private fun PracticePage(lesson:Lesson,onFinish:(Int,Int)->Unit) {
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, speechStatus: String, onChangePin: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
     val maxActivity = weeklyActivity.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
@@ -1200,7 +1362,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                         Text("وضعیت امکانات برنامه", fontWeight = FontWeight.Bold, color = Ink)
                         ParentStatus("کتابخانه PDF و OCR فارسی", "فعال؛ خروجی OCR نیازمند بازبینی والد")
                         ParentStatus("بانک تمرین تألیفی", "۲۸ پرسش چندمرحله‌ای فعال؛ تطبیق رسمی فصل‌به‌فصل انجام نشده")
-                        ParentStatus("صدای فارسی آفلاین", "در این نسخه پیاده‌سازی نشده")
+                        ParentStatus("صدای فارسی آفلاین", speechStatus)
                         ParentStatus("مربی هوشمند مکالمه‌ای", "در این نسخه پیاده‌سازی نشده")
                         ParentStatus("گزارش تحلیلی تسلط", "در حال تکمیل؛ آمار فعلی محدود است")
                     }
