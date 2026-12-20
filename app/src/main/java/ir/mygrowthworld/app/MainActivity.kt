@@ -2666,7 +2666,7 @@ private fun ParentLearningControls(
             }
             Text(
                 if (dailyStudyLimitMinutes == 0) {
-                    "محدودیت روزانه خاموش است؛ زمان حضور همچنان ثبت می‌شود."
+                    "محدودیت روزانه خاموش است؛ زمان تعامل همچنان ثبت می‌شود."
                 } else {
                     "امروز ${formatStudyDuration(todayStudySeconds)} از سقف ${dailyStudyLimitMinutes} دقیقه تعامل ثبت شده است."
                 },
