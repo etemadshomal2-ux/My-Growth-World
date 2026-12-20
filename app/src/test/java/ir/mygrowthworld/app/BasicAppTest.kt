@@ -652,4 +652,71 @@ class BasicAppTest {
         assertEquals("1 ساعت و 5 دقیقه", formatStudyDuration(3_900L))
     }
 
+
+    @Test
+    fun parentStudyLimitSupportsUnlimitedAndEnforcesConfiguredMinutes() {
+        assertEquals(0, normalizeDailyStudyLimitMinutes(0))
+        assertEquals(30, normalizeDailyStudyLimitMinutes(30))
+        assertEquals(0, normalizeDailyStudyLimitMinutes(17))
+        assertFalse(isDailyStudyLimitReached(0, Long.MAX_VALUE))
+        assertFalse(isDailyStudyLimitReached(30, 1_799L))
+        assertTrue(isDailyStudyLimitReached(30, 1_800L))
+        assertTrue(isDailyStudyLimitReached(120, 7_200L))
+        assertFalse(isDailyStudyLimitReached(30, -1L))
+    }
+
+    @Test
+    fun practiceModesApplyDistinctHintPolicies() {
+        assertEquals(PRACTICE_MODE_STANDARD, normalizePracticeMode(null))
+        assertEquals(PRACTICE_MODE_STANDARD, normalizePracticeMode("نامعتبر"))
+        assertTrue(showPracticeHintInitially(PRACTICE_MODE_GUIDED))
+        assertFalse(showPracticeHintInitially(PRACTICE_MODE_STANDARD))
+        assertFalse(showPracticeHintInitially(PRACTICE_MODE_CHALLENGE))
+
+        assertTrue(canOpenPracticeHint(PRACTICE_MODE_GUIDED, false, false))
+        assertTrue(canOpenPracticeHint(PRACTICE_MODE_STANDARD, false, false))
+        assertFalse(canOpenPracticeHint(PRACTICE_MODE_CHALLENGE, false, false))
+        assertFalse(canOpenPracticeHint(PRACTICE_MODE_CHALLENGE, true, true))
+        assertTrue(canOpenPracticeHint(PRACTICE_MODE_CHALLENGE, true, false))
+    }
+
+    @Test
+    fun speechRateIsBoundedAndInvalidValuesUseSafeDefault() {
+        assertEquals(0.9f, normalizeSpeechRate(Float.NaN))
+        assertEquals(0.9f, normalizeSpeechRate(Float.POSITIVE_INFINITY))
+        assertEquals(0.7f, normalizeSpeechRate(0.1f))
+        assertEquals(1.3f, normalizeSpeechRate(2.0f))
+        assertEquals(1.1f, normalizeSpeechRate(1.1f))
+    }
+
+    @Test
+    fun learningDataCleanupIncludesReportsButPreservesParentAndScheduleSettings() {
+        assertTrue(isLearningDataPreferenceName("practice_count"))
+        assertTrue(isLearningDataPreferenceName("correct_count"))
+        assertTrue(isLearningDataPreferenceName("mistake_records_v1"))
+        assertTrue(isLearningDataPreferenceName("lesson_attempt_ریاضی"))
+        assertTrue(isLearningDataPreferenceName("study_seconds_2026-12-21"))
+        assertTrue(isLearningDataPreferenceName("daily_lesson_correct_2026-12-21_abc"))
+        assertFalse(isLearningDataPreferenceName("parent_pin_hash"))
+        assertFalse(isLearningDataPreferenceName("weekly_plan"))
+        assertFalse(isLearningDataPreferenceName("daily_study_limit_minutes_v1"))
+        assertFalse(isLearningDataPreferenceName("speech_enabled_v1"))
+        assertFalse(isLearningDataPreferenceName("book_book_123.pdf"))
+    }
+
+    @Test
+    fun bookLibraryCleanupIncludesPdfAndAllBookMetadataOnly() {
+        assertTrue(isBookLibraryPreferenceName("book_book_123.pdf"))
+        assertTrue(isBookLibraryPreferenceName("book_last_page_book_123"))
+        assertTrue(isBookLibraryPreferenceName("subject_for_book_book_123.pdf"))
+        assertTrue(isBookLibraryPreferenceName("bookmark_entries_book_123"))
+        assertTrue(isBookLibraryPreferenceName("sections_for_book_book_123"))
+        assertTrue(isBookLibraryPreferenceName("section_metadata_for_book_book_123"))
+        assertFalse(isBookLibraryPreferenceName("parent_pin_salt"))
+        assertFalse(isBookLibraryPreferenceName("weekly_plan"))
+        assertFalse(isBookLibraryPreferenceName("practice_count"))
+        assertFalse(isBookLibraryPreferenceName("daily_study_limit_minutes_v1"))
+    }
+
+
 }
