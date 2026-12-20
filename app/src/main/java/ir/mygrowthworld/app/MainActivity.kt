@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.*
@@ -463,14 +464,22 @@ private fun GrowthApp(context: Context) {
     var confirm by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var backupPassword by remember { mutableStateOf("") }
+    var backupConfirm by remember { mutableStateOf("") }
+    var selectedBackupUri by remember { mutableStateOf<Uri?>(null) }
+    var backupMessage by remember { mutableStateOf("") }
+    var backupBusy by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) speech.stop()
-            if (event == Lifecycle.Event.ON_STOP && page.startsWith("والدین")) {
+            if (event == Lifecycle.Event.ON_STOP && (page.startsWith("والدین") || page == "پشتیبان")) {
                 unlocked = false
                 page = "خانه"
                 pin = ""
                 confirm = ""
+                backupPassword = ""
+                backupConfirm = ""
+                selectedBackupUri = null
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -548,6 +557,97 @@ private fun GrowthApp(context: Context) {
         }
     }
 
+    val backupExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            val password = backupPassword.toCharArray()
+            scope.launch {
+                backupBusy = true
+                backupMessage = "در حال ساخت پشتیبان رمزگذاری‌شده..."
+                val temporaryArchive = File(context.cacheDir, "growth_world_export.tmp")
+                try {
+                    val snapshot = context.dataStore.data.first()
+                    withContext(Dispatchers.IO) {
+                        temporaryArchive.delete()
+                        FileOutputStream(temporaryArchive).use { output ->
+                            writeEncryptedBackup(context, output, snapshot, password)
+                        }
+                        val destination = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IOException("فایل انتخاب‌شده برای نوشتن باز نشد.")
+                        destination.use { output ->
+                            FileInputStream(temporaryArchive).use { input -> input.copyTo(output) }
+                        }
+                    }
+                    backupMessage = "پشتیبان رمزگذاری‌شده با موفقیت ذخیره شد. گذرواژه را جداگانه و امن نگه دار."
+                    backupPassword = ""
+                    backupConfirm = ""
+                } catch (error: Exception) {
+                    backupMessage = error.message ?: "ساخت پشتیبان انجام نشد."
+                } finally {
+                    password.fill('\\u0000')
+                    temporaryArchive.delete()
+                    backupBusy = false
+                }
+            }
+        }
+    }
+    val backupImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        selectedBackupUri = uri
+        backupMessage = if (uri == null) "" else "فایل پشتیبان انتخاب شد؛ برای بازیابی گذرواژه آن را وارد کن."
+    }
+    val startBackupExport: () -> Unit = {
+        val password = backupPassword.toCharArray()
+        if (!validateBackupPassword(password) || backupPassword != backupConfirm) {
+            backupMessage = "برای ساخت پشتیبان، گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و عدد باشد و دو ورودی یکسان باشند."
+        } else {
+            backupMessage = ""
+            backupExportPicker.launch("My-Growth-World-backup-${System.currentTimeMillis()}.mwg")
+        }
+        password.fill('\\u0000')
+    }
+    val startBackupRestore: () -> Unit = {
+        val uri = selectedBackupUri
+        val password = backupPassword.toCharArray()
+        if (uri == null) {
+            backupMessage = "ابتدا فایل پشتیبان را انتخاب کن."
+        } else if (!validateBackupPassword(password)) {
+            backupMessage = "گذرواژه باید حداقل ۱۰ نویسه و شامل حرف و عدد باشد."
+        } else {
+            scope.launch {
+                backupBusy = true
+                backupMessage = "در حال بررسی و بازیابی پشتیبان..."
+                try {
+                    withContext(Dispatchers.IO) {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw IOException("فایل انتخاب‌شده قابل خواندن نیست.")
+                        input.use { source ->
+                            restoreEncryptedBackup(context, source, password) { settings ->
+                                context.dataStore.edit { preferences ->
+                                    preferences.clear()
+                                    restoreBackupSettings(settings, preferences)
+                                }
+                            }
+                        }
+                    }
+                    backupMessage = "بازیابی با موفقیت انجام شد. برنامه به فضای کودک بازمی‌گردد."
+                    backupPassword = ""
+                    backupConfirm = ""
+                    selectedBackupUri = null
+                    unlocked = false
+                    page = "خانه"
+                } catch (error: Exception) {
+                    backupMessage = error.message ?: "بازیابی انجام نشد؛ گذرواژه یا فایل را بررسی کن."
+                } finally {
+                    password.fill('\\u0000')
+                    backupBusy = false
+                }
+            }
+        }
+        if (uri == null || !validateBackupPassword(password)) password.fill('\\u0000')
+    }
     MaterialTheme(colorScheme = lightColorScheme(primary = Forest, background = Canvas, surface = Color.White, onSurface = Ink)) {
         Scaffold(containerColor = Canvas, bottomBar = {
             NavigationBar(containerColor = Color.White) {
@@ -599,6 +699,27 @@ private fun GrowthApp(context: Context) {
                         lesson = it
                         reviewMode = false
                         page = "تمرین"
+                    }
+                    "پشتیبان" -> if (unlocked) BackupPage(
+                        password = backupPassword,
+                        onPassword = { backupPassword = it.take(MAX_BACKUP_PASSWORD_LENGTH) },
+                        confirmPassword = backupConfirm,
+                        onConfirmPassword = { backupConfirm = it.take(MAX_BACKUP_PASSWORD_LENGTH) },
+                        selectedFileName = selectedBackupUri?.lastPathSegment?.substringAfterLast('/') ?: "",
+                        message = backupMessage,
+                        busy = backupBusy,
+                        onCreateBackup = startBackupExport,
+                        onChooseRestore = { backupImportPicker.launch(arrayOf("*/*")) },
+                        onRestore = startBackupRestore,
+                        onBack = {
+                            backupPassword = ""
+                            backupConfirm = ""
+                            selectedBackupUri = null
+                            backupMessage = ""
+                            page = "والدین"
+                        }
+                    ) else {
+                        page = "والدین-ورود"
                     }
                     "مرور اشتباه‌ها" -> MistakeReviewPage(
                         records = validMistakeRecords,
@@ -775,10 +896,11 @@ private fun GrowthApp(context: Context) {
                     }
                     "والدین" -> if (unlocked) ParentPage(
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
-                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, validMistakeRecords.size, weeklyActivity,
+                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, validMistakeRecords, weeklyActivity,
                         lessons.map { item -> Triple(item.title, prefs[intPreferencesKey("lesson_attempt_" + item.title)] ?: 0, prefs[intPreferencesKey("lesson_correct_" + item.title)] ?: 0) },
                         speech.status,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
+                        { page = "پشتیبان" },
                         { unlocked = false; page = "خانه" }
                     ) else { page = "والدین-ورود" }
                 }
@@ -1965,9 +2087,101 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, mistakeCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, speechStatus: String, onChangePin: () -> Unit, onLock: () -> Unit) {
+private fun BackupPage(
+    password: String,
+    onPassword: (String) -> Unit,
+    confirmPassword: String,
+    onConfirmPassword: (String) -> Unit,
+    selectedFileName: String,
+    message: String,
+    busy: Boolean,
+    onCreateBackup: () -> Unit,
+    onChooseRestore: () -> Unit,
+    onRestore: () -> Unit,
+    onBack: () -> Unit
+) {
+    val passwordValid = validateBackupPassword(password.toCharArray())
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("پشتیبان امن دنیای رشد من 🔐", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("تنظیمات، برنامه‌ها، آمار، دفتر مرور، PDFهای واردشده و متن‌های OCR در یک فایل رمزگذاری‌شده ذخیره می‌شوند.", fontSize = 11.sp, color = Ink)
+                Text("رمزگذاری AES-256-GCM با کلید مشتق‌شده از گذرواژه؛ فایل بدون گذرواژه قابل بازیابی نیست.", fontSize = 10.sp, color = Forest)
+            }
+        }
+        OutlinedTextField(
+            value = password,
+            onValueChange = onPassword,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("گذرواژه پشتیبان") },
+            supportingText = { Text("حداقل ۱۰ نویسه و شامل حداقل یک حرف و یک عدد") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+        )
+        OutlinedTextField(
+            value = confirmPassword,
+            onValueChange = onConfirmPassword,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("تکرار گذرواژه برای ساخت فایل") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+        )
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ساخت پشتیبان جدید", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("پشتیبان قبلی تغییر نمی‌کند؛ محل ذخیره را خودت در فایل‌منیجر انتخاب می‌کنی.", fontSize = 10.sp, color = Color.Gray)
+                Button(
+                    onClick = onCreateBackup,
+                    enabled = !busy && passwordValid && password == confirmPassword,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (busy) "در حال پردازش..." else "ساخت و ذخیره پشتیبان رمزگذاری‌شده")
+                }
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("بازیابی از فایل پشتیبان", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+                OutlinedButton(onClick = onChooseRestore, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text("انتخاب فایل پشتیبان")
+                }
+                if (selectedFileName.isNotBlank()) {
+                    Text("فایل انتخاب‌شده: $selectedFileName", fontSize = 10.sp, color = Forest)
+                }
+                Text("بازیابی، اطلاعات و کتابخانه فعلی را با نسخه داخل فایل جایگزین می‌کند. ابتدا از اطلاعات فعلی پشتیبان بگیر.", fontSize = 10.sp, color = Color(0xFF9A6B37))
+                OutlinedButton(
+                    onClick = onRestore,
+                    enabled = !busy && selectedFileName.isNotBlank() && passwordValid,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (busy) "در حال بازیابی..." else "تأیید و بازیابی اطلاعات")
+                }
+            }
+        }
+        if (message.isNotBlank()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF1EC)), shape = RoundedCornerShape(14.dp)) {
+                Text(message, Modifier.fillMaxWidth().padding(12.dp), fontSize = 11.sp, color = Ink)
+            }
+        }
+        OutlinedButton(onClick = onBack, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("بازگشت به پنل والدین")
+        }
+        Text("گذرواژه را با رمز ورود والدین یکی انتخاب نکن؛ آن را در جای امن جداگانه نگه دار. بازیابی بدون گذرواژه ممکن نیست.", fontSize = 10.sp, color = Color.Gray)
+    }
+}
+
+@Composable
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, mistakeRecords: List<MistakeRecord>, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, speechStatus: String, onChangePin: () -> Unit, onBackup: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
+    val mistakeCount = mistakeRecords.size
+    val mistakeSummaries = summarizeMistakesByLesson(mistakeRecords)
+    val frequentMistakes = mostFrequentMistakes(mistakeRecords, 5)
     val maxActivity = weeklyActivity.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
     LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(top = 3.dp, bottom = 20.dp)) {
         item {
@@ -2073,6 +2287,32 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                 }
             }
             item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("خطاهای نیازمند مرور", fontWeight = FontWeight.Bold, color = Ink)
+                        if (mistakeSummaries.isEmpty()) {
+                            Text("در حال حاضر سؤال حل‌نشده‌ای در دفتر مرور ثبت نشده است.", fontSize = 11.sp, color = Forest)
+                        } else {
+                            mistakeSummaries.forEach { summary ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(summary.lessonTitle, fontSize = 11.sp, color = Ink)
+                                    Text("${summary.questionCount} سؤال · ${summary.wrongAttempts} بار اشتباه", fontSize = 10.sp, color = Forest)
+                                }
+                            }
+                            Divider(color = Color(0xFFEDEFEA))
+                            Text("پرسش‌های پرتکرار", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                            frequentMistakes.forEach { record ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(record.questionPrompt, fontSize = 10.sp, color = Ink)
+                                    Text("${record.lessonTitle} · ${record.wrongAttempts} بار اشتباه", fontSize = 9.sp, color = Forest)
+                                }
+                            }
+                        }
+                        Text("این گزارش فقط خطاهای حل‌نشدهٔ بانک ۲۸ سؤال فعلی را نشان می‌دهد؛ پس از پاسخ درست، سؤال از این فهرست حذف می‌شود.", fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+            item {
                 Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(17.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("حدود گزارش", fontWeight = FontWeight.Bold, color = Ink)
@@ -2087,6 +2327,8 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                         Text("امنیت و حریم خصوصی", fontWeight = FontWeight.Bold, color = Ink)
                         Text("اطلاعات آموزشی فعلی روی دستگاه ذخیره می‌شود؛ حساب ابری یا همگام‌سازی سرور در این نسخه وجود ندارد.", fontSize = 11.sp, color = Color.Gray)
                         ParentActionRow("🔑", "تغییر رمز والدین", "رمز شش‌رقمی اختصاصی", onChangePin)
+                        Divider(color = Color(0xFFEDEFEA))
+                        ParentActionRow("🗄️", "پشتیبان‌گیری و بازیابی", "ذخیره رمزگذاری‌شده تنظیمات و کتاب‌ها", onBackup)
                         Divider(color = Color(0xFFEDEFEA))
                         ParentActionRow("🚪", "خروج و قفل پنل", "بستن دسترسی والدین", onLock)
                     }
