@@ -75,6 +75,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class QuizQuestion(val prompt: String, val options: List<String>, val correctIndex: Int, val explanation: String)
+
+internal fun calculateAccuracyPercent(correct: Int, total: Int): Int =
+    if (total <= 0) 0 else ((correct.coerceIn(0, total).toFloat() / total) * 100).toInt()
 private data class Lesson(val title: String, val description: String, val icon: String, val quiz: QuizQuestion)
 private val lessons = listOf(
     Lesson("ریاضی", "عددها، عملیات و حل مسئله", "🔢", QuizQuestion("۲۴ مهره را بین ۴ گروه مساوی تقسیم می‌کنیم. سهم هر گروه چند مهره است؟", listOf("۴", "۶", "۸", "۱۲"), 1, "چون ۴ × ۶ = ۲۴، سهم هر گروه ۶ مهره است.")),
@@ -721,7 +724,7 @@ private fun PracticePage(lesson: Lesson, onFinish: (Boolean) -> Unit) {
 @Composable
 private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
-    val accuracy = if (practiceCount > 0) correctCount.toFloat() / practiceCount else 0f
+    val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
     val maxActivity = weeklyActivity.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
     LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(top = 3.dp, bottom = 20.dp)) {
         item {
