@@ -65,6 +65,7 @@ private val CUSTOM_TASKS = stringPreferencesKey("custom_tasks")
 private val WEEKLY_PLAN = stringPreferencesKey("weekly_plan")
 private val PRACTICE_COUNT = intPreferencesKey("practice_count")
 private val CORRECT_COUNT = intPreferencesKey("correct_count")
+private val MISTAKE_RECORDS = stringPreferencesKey("mistake_records_v1")
 private const val TASK_PREFIX = "task_"
 private const val BOOK_PREFIX = "book_"
 private const val BOOK_SUBJECT_PREFIX = "subject_for_book_"
@@ -455,6 +456,7 @@ private fun GrowthApp(context: Context) {
     var page by remember { mutableStateOf("خانه") }
     var unlocked by remember { mutableStateOf(false) }
     var lesson by remember { mutableStateOf(lessons.first()) }
+    var reviewMode by remember { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<Pair<String, String>?>(null) }
     var bookMessage by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
@@ -486,6 +488,10 @@ private fun GrowthApp(context: Context) {
     val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().filter { it !in defaultTasks }
     val scheduleTasks = defaultTasks + customTasks
     val weeklyPlan = remember(prefs[WEEKLY_PLAN]) { parseWeeklyPlan(prefs[WEEKLY_PLAN] ?: "") }
+    val mistakeRecords = remember(prefs[MISTAKE_RECORDS]) { parseMistakeRecords(prefs[MISTAKE_RECORDS] ?: "") }
+    val validMistakeRecords = mistakeRecords.filter { record ->
+        lessons.firstOrNull { it.title == record.lessonTitle }?.questions?.any { it.prompt == record.questionPrompt } == true
+    }
     val todayWeekday = (java.time.LocalDate.now().dayOfWeek.value + 1) % 7
     val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
@@ -576,8 +582,37 @@ private fun GrowthApp(context: Context) {
                     }
                 }
                 when (page) {
-                    "خانه" -> HomePage(done.size, scheduleTasks.size, speech, speechInstallMessage, openSpeechDataSettings) { lesson = it; page = "تمرین" }
-                    "درس‌ها" -> LessonsPage { lesson = it; page = "تمرین" }
+                    "خانه" -> HomePage(
+                        done.size,
+                        scheduleTasks.size,
+                        speech,
+                        speechInstallMessage,
+                        openSpeechDataSettings,
+                        validMistakeRecords.size,
+                        { reviewMode = true; page = "مرور اشتباه‌ها" }
+                    ) {
+                        lesson = it
+                        reviewMode = false
+                        page = "تمرین"
+                    }
+                    "درس‌ها" -> LessonsPage {
+                        lesson = it
+                        reviewMode = false
+                        page = "تمرین"
+                    }
+                    "مرور اشتباه‌ها" -> MistakeReviewPage(
+                        records = validMistakeRecords,
+                        onSelect = { record ->
+                            val sourceLesson = lessons.firstOrNull { it.title == record.lessonTitle }
+                            val sourceQuestion = sourceLesson?.questions?.firstOrNull { it.prompt == record.questionPrompt }
+                            if (sourceLesson != null && sourceQuestion != null) {
+                                lesson = sourceLesson.copy(questions = listOf(sourceQuestion))
+                                reviewMode = true
+                                page = "تمرین"
+                            }
+                        },
+                        onBack = { page = "خانه" }
+                    )
                     "کتابخانه" -> BookLibraryPage(
                         books = books,
                         message = bookMessage,
@@ -681,18 +716,22 @@ private fun GrowthApp(context: Context) {
                             }
                         }
                     )
-                    "تمرین" -> PracticePage(lesson, speech) { correct,total ->
+                    "تمرین" -> PracticePage(lesson, speech, reviewMode) { correct, total, outcomes ->
                         scope.launch {
-                            context.dataStore.edit {
-                                it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + total
-                                it[CORRECT_COUNT] = (it[CORRECT_COUNT] ?: 0) + correct
+                            context.dataStore.edit { preferences ->
+                                preferences[PRACTICE_COUNT] = (preferences[PRACTICE_COUNT] ?: 0) + total
+                                preferences[CORRECT_COUNT] = (preferences[CORRECT_COUNT] ?: 0) + correct
                                 val attemptKey = intPreferencesKey("lesson_attempt_" + lesson.title)
                                 val correctKey = intPreferencesKey("lesson_correct_" + lesson.title)
-                                it[attemptKey] = (it[attemptKey] ?: 0) + total
-                                it[correctKey] = (it[correctKey] ?: 0) + correct
+                                preferences[attemptKey] = (preferences[attemptKey] ?: 0) + total
+                                preferences[correctKey] = (preferences[correctKey] ?: 0) + correct
+                                val currentMistakes = parseMistakeRecords(preferences[MISTAKE_RECORDS] ?: "")
+                                preferences[MISTAKE_RECORDS] = serializeMistakeRecords(
+                                    applyQuestionOutcomes(currentMistakes, lesson.title, outcomes, System.currentTimeMillis())
+                                )
                             }
                         }
-                        page = "درس‌ها"
+                        page = if (reviewMode) "مرور اشتباه‌ها" else "درس‌ها"
                     }
                     "والدین-راه‌اندازی", "والدین-تغییررمز" -> PinSetupPage(pin, { pin = it.filter(Char::isDigit).take(6) }, confirm, { confirm = it.filter(Char::isDigit).take(6) }, message, busy) {
                         scope.launch {
@@ -736,7 +775,7 @@ private fun GrowthApp(context: Context) {
                     }
                     "والدین" -> if (unlocked) ParentPage(
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
-                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, weeklyActivity,
+                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, validMistakeRecords.size, weeklyActivity,
                         lessons.map { item -> Triple(item.title, prefs[intPreferencesKey("lesson_attempt_" + item.title)] ?: 0, prefs[intPreferencesKey("lesson_correct_" + item.title)] ?: 0) },
                         speech.status,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
@@ -1418,7 +1457,7 @@ private fun createClozeDrafts(text: String): List<Pair<String, String>> {
 
 
 @Composable
-private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, speechInstallMessage: String, onInstallSpeech: () -> Unit, onLesson: (Lesson) -> Unit) {
+private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, speechInstallMessage: String, onInstallSpeech: () -> Unit, mistakeCount: Int, onReviewMistakes: () -> Unit, onLesson: (Lesson) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
@@ -1472,11 +1511,78 @@ private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, spe
                 QuickInfoCard("🌼", "همراه آوا", "قدم‌به‌قدم", Modifier.weight(1f))
             }
         }
+        if (mistakeCount > 0) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF5DF)), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("مرور دوباره با آوا 🌱", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("$mistakeCount سؤال برای تمرین دوباره نگه داشته شده است. با تلاش دوباره می‌توانی آن‌ها را از فهرست مرور خارج کنی.", fontSize = 11.sp, color = Ink)
+                        Button(onClick = onReviewMistakes, modifier = Modifier.fillMaxWidth()) {
+                            Text("شروع مرور سؤال‌های من")
+                        }
+                    }
+                }
+            }
+        }
         item { SectionTitle("از کجا شروع کنیم؟", "یک درس را انتخاب کن و با حوصله پیش برو") }
         items(lessons) { LessonCard(it) { onLesson(it) } }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
                 Text("بعد از هر بخش کمی استراحت کن، آب بنوش و بازی و تحرک را فراموش نکن. 🌸", Modifier.padding(15.dp), fontSize = 12.sp, color = Ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MistakeReviewPage(
+    records: List<MistakeRecord>,
+    onSelect: (MistakeRecord) -> Unit,
+    onBack: () -> Unit
+) {
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
+    ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(21.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("دفتر مرور آوا 🌱", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("سؤال‌هایی که قبلاً اشتباه پاسخ داده شده‌اند اینجا می‌مانند تا دوباره تمرین شوند.", fontSize = 11.sp, color = Ink)
+                    Text("با پاسخ درست در جلسه مرور، همان سؤال از این فهرست حذف می‌شود.", fontSize = 10.sp, color = Forest)
+                }
+            }
+        }
+        item {
+            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                Text("بازگشت به خانه")
+            }
+        }
+        if (records.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("آفرین! 🌸", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Forest)
+                        Text("فعلاً سؤالی برای مرور باقی نمانده است.", fontSize = 12.sp, color = Ink)
+                    }
+                }
+            }
+        } else {
+            items(records, key = { it.lessonTitle + "|" + it.questionPrompt }) { record ->
+                Card(
+                    Modifier.fillMaxWidth().clickable { onSelect(record) },
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(record.lessonTitle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Forest)
+                            Text("${record.wrongAttempts} بار نیاز به مرور", fontSize = 10.sp, color = Color(0xFF9A6B37))
+                        }
+                        Text(record.questionPrompt, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        Text("برای تمرین دوباره انتخاب کن", fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
             }
         }
     }
@@ -1716,23 +1822,23 @@ private fun SchedulePage(
 }
 
 @Composable
-private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(Int,Int)->Unit) {
+private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeReview:Boolean,onFinish:(Int,Int,List<QuestionOutcome>)->Unit) {
  val questions=lesson.questions
- var questionIndex by remember(lesson.title) { mutableIntStateOf(0) }
- var selected by remember(lesson.title) { mutableIntStateOf(-1) }
- var answerChecked by remember(lesson.title) { mutableStateOf(false) }
- var finished by remember(lesson.title) { mutableStateOf(false) }
- var hintVisible by remember(lesson.title) { mutableStateOf(false) }
- val answers=remember(lesson.title) { mutableStateListOf<Int>().apply { repeat(questions.size) { add(-1) } } }
+ var questionIndex by remember(lesson.title,questions) { mutableIntStateOf(0) }
+ var selected by remember(lesson.title,questions) { mutableIntStateOf(-1) }
+ var answerChecked by remember(lesson.title,questions) { mutableStateOf(false) }
+ var finished by remember(lesson.title,questions) { mutableStateOf(false) }
+ var hintVisible by remember(lesson.title,questions) { mutableStateOf(false) }
+ val answers=remember(lesson.title,questions) { mutableStateListOf<Int>().apply { repeat(questions.size) { add(-1) } } }
  val question=questions[questionIndex]
  val correctCount=calculateQuizScore(questions,answers)
  LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=4.dp,bottom=24.dp)) {
   item {
    Card(colors=CardDefaults.cardColors(containerColor=Lilac),shape=RoundedCornerShape(22.dp)) {
     Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-     Text("${lesson.icon} تمرین با آوا",fontSize=19.sp,fontWeight=FontWeight.Bold,color=Ink)
+     Text("${lesson.icon} ${if(isMistakeReview) "مرور با آوا" else "تمرین با آوا"}",fontSize=19.sp,fontWeight=FontWeight.Bold,color=Ink)
      Text(lesson.title,fontSize=12.sp,color=Forest)
-     Text(if(finished) "جلسه تمام شد؛ نتیجه‌ات را با هم مرور کنیم." else "آرام فکر کن. هر سؤال یک فرصت تازه برای یادگیری است.",fontSize=11.sp,color=Ink)
+     Text(if(finished) "جلسه تمام شد؛ نتیجه‌ات را با هم مرور کنیم." else if(isMistakeReview) "این سؤال قبلاً پاسخ نادرست داشته؛ این بار با آرامش دوباره امتحان کن." else "آرام فکر کن. هر سؤال یک فرصت تازه برای یادگیری است.",fontSize=11.sp,color=Ink)
      if(!finished) {
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
        Text("سؤال ${questionIndex+1} از ${questions.size}",fontSize=11.sp,color=Ink)
@@ -1841,7 +1947,13 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
     }
    }
    item {
-    Button(onClick={ onFinish(correctCount,questions.size) },modifier=Modifier.fillMaxWidth()) { Text("ثبت نتیجه و بازگشت به درس‌ها") }
+    Button(
+     onClick={
+      val outcomes=questions.mapIndexed { index,item -> QuestionOutcome(item.prompt,answers[index]==item.correctIndex) }
+      onFinish(correctCount,questions.size,outcomes)
+     },
+     modifier=Modifier.fillMaxWidth()
+    ) { Text(if(isMistakeReview) "ثبت نتیجه و بازگشت به فهرست مرور" else "ثبت نتیجه و بازگشت به درس‌ها") }
     OutlinedButton(onClick={
      answers.indices.forEach { answers[it]=-1 }
      questionIndex=0; selected=-1; answerChecked=false; finished=false; hintVisible=false
@@ -1853,7 +1965,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,onFinish:(
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, speechStatus: String, onChangePin: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, mistakeCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, speechStatus: String, onChangePin: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
     val maxActivity = weeklyActivity.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
@@ -1885,6 +1997,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ParentMetric("فعالیت امروز", completed.toString(), "✓", Modifier.weight(1f))
                     ParentMetric("کل پاسخ‌ها", practiceCount.toString(), "✎", Modifier.weight(1f))
+                    ParentMetric("نیازمند مرور", mistakeCount.toString(), "↻", Modifier.weight(1f))
                 }
             }
             item {
