@@ -95,8 +95,11 @@ internal fun normalizeWeeklyPlanDigits(value: String): String = value.map { char
 }.joinToString("")
 
 internal fun normalizeWeeklyPlanTime(value: String): String {
-    val digits = normalizeWeeklyPlanDigits(value).filter { it.isDigit() }.take(4)
-    return if (digits.length == 4) digits.substring(0, 2) + ":" + digits.substring(2) else normalizeWeeklyPlanDigits(value).trim()
+    val normalized = normalizeWeeklyPlanDigits(value).trim()
+    if (normalized.length == 4 && normalized.all { it in '0'..'9' }) {
+        return normalized.substring(0, 2) + ":" + normalized.substring(2)
+    }
+    return normalized
 }
 
 internal fun isValidWeeklyPlanTime(value: String): Boolean {
