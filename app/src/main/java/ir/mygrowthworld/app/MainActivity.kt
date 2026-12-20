@@ -69,6 +69,10 @@ private val WEEKLY_PLAN = stringPreferencesKey("weekly_plan")
 private val PRACTICE_COUNT = intPreferencesKey("practice_count")
 private val CORRECT_COUNT = intPreferencesKey("correct_count")
 private val MISTAKE_RECORDS = stringPreferencesKey("mistake_records_v1")
+private val DAILY_STUDY_LIMIT_MINUTES = intPreferencesKey("daily_study_limit_minutes_v1")
+private val PRACTICE_SUPPORT_MODE = stringPreferencesKey("practice_support_mode_v1")
+private val SPEECH_ENABLED = booleanPreferencesKey("speech_enabled_v1")
+private val SPEECH_RATE = floatPreferencesKey("speech_rate_v1")
 private const val TASK_PREFIX = "task_"
 private const val BOOK_PREFIX = "book_"
 private const val BOOK_SUBJECT_PREFIX = "subject_for_book_"
@@ -113,6 +117,17 @@ internal class PersianSpeechController(context: Context) {
         private set
     var status by mutableStateOf("در حال بررسی صدای فارسی گوشی…")
         private set
+    var enabled by mutableStateOf(true)
+        private set
+    var configuredRate by mutableFloatStateOf(0.9f)
+        private set
+
+    fun configure(isEnabled: Boolean, rate: Float) {
+        enabled = isEnabled
+        configuredRate = normalizeSpeechRate(rate)
+        if (!isEnabled) engine?.stop()
+        else runCatching { engine?.setSpeechRate(configuredRate) }
+    }
 
     init {
         initializeEngine()
@@ -149,7 +164,7 @@ internal class PersianSpeechController(context: Context) {
                 } else {
                     "صدای فارسی پیدا شد، اما موتور گوشی نتوانست آن را فعال کند."
                 }
-                if (available) current.setSpeechRate(0.9f)
+                if (available) current.setSpeechRate(configuredRate)
             }
         }.onFailure {
             available = false
@@ -167,7 +182,7 @@ internal class PersianSpeechController(context: Context) {
 
     fun speak(text: String) {
         val current = engine ?: return
-        if (!available) return
+        if (!enabled || !available) return
         val chunks = splitPersianSpeechText(text)
         chunks.forEachIndexed { index, chunk ->
             val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -456,6 +471,9 @@ private fun GrowthApp(context: Context) {
         Unit
     }
     val prefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
+    LaunchedEffect(prefs[SPEECH_ENABLED], prefs[SPEECH_RATE]) {
+        speech.configure(prefs[SPEECH_ENABLED] ?: true, prefs[SPEECH_RATE] ?: 0.9f)
+    }
     var page by remember { mutableStateOf("خانه") }
     var appInForeground by remember { mutableStateOf(false) }
     var unlocked by remember { mutableStateOf(false) }
@@ -473,6 +491,9 @@ private fun GrowthApp(context: Context) {
     var backupMessage by remember { mutableStateOf("") }
     var backupBusy by remember { mutableStateOf(false) }
     var backupPickerActive by remember { mutableStateOf(false) }
+    var dataManagementMessage by remember { mutableStateOf("") }
+    var dataManagementBusy by remember { mutableStateOf(false) }
+    var studyLimitMessage by remember { mutableStateOf("") }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) appInForeground = true
@@ -533,6 +554,19 @@ private fun GrowthApp(context: Context) {
     }
     val todayDate = java.time.LocalDate.now()
     val today = todayDate.toString()
+    val dailyStudyLimitMinutes = normalizeDailyStudyLimitMinutes(prefs[DAILY_STUDY_LIMIT_MINUTES] ?: 0)
+    val todayStudySeconds = prefs[longPreferencesKey(studySecondsPreferenceName(today))] ?: 0L
+    val practiceSupportMode = normalizePracticeMode(prefs[PRACTICE_SUPPORT_MODE])
+    LaunchedEffect(today) {
+        studyLimitMessage = ""
+    }
+    LaunchedEffect(page, dailyStudyLimitMinutes, todayStudySeconds, today) {
+        if (isStudyTrackingPage(page) && isDailyStudyLimitReached(dailyStudyLimitMinutes, todayStudySeconds)) {
+            speech.stop()
+            page = "خانه"
+            studyLimitMessage = "زمان آموزشی امروز به سقف ${dailyStudyLimitMinutes} دقیقه‌ای که والدین تعیین کرده‌اند رسیده است. برای ادامه، با والدین هماهنگ کن."
+        }
+    }
     val mode = prefs[SCHOOL_MODE] ?: "حضوری"
     val defaultTasks = defaultTasksForMode(mode)
     val customTasks = (prefs[CUSTOM_TASKS] ?: "").split("\n").map { it.trim() }.filter { it.isNotBlank() }.distinct().filter { it !in defaultTasks }
@@ -745,6 +779,8 @@ private fun GrowthApp(context: Context) {
                         speechInstallMessage,
                         openSpeechDataSettings,
                         validMistakeRecords.size,
+                        studyLimitMessage,
+                        { studyLimitMessage = "" },
                         { reviewMode = true; page = "مرور اشتباه‌ها" }
                     ) {
                         lesson = it
@@ -790,6 +826,74 @@ private fun GrowthApp(context: Context) {
                         },
                         onBack = { page = "خانه" }
                     )
+                    "مدیریت داده‌ها" -> if (unlocked) DataManagementPage(
+                        bookCount = books.size,
+                        practiceCount = prefs[PRACTICE_COUNT] ?: 0,
+                        mistakeCount = validMistakeRecords.size,
+                        message = dataManagementMessage,
+                        busy = dataManagementBusy,
+                        onClearLearningData = {
+                            scope.launch {
+                                dataManagementBusy = true
+                                try {
+                                    context.dataStore.edit { preferences ->
+                                        val names = preferences.asMap().keys.map { it.name }
+                                            .filter(::isLearningDataPreferenceName)
+                                        names.forEach { name ->
+                                            when {
+                                                name == "mistake_records_v1" -> preferences.remove(stringPreferencesKey(name))
+                                                name.startsWith("study_seconds_") -> preferences.remove(longPreferencesKey(name))
+                                                else -> preferences.remove(intPreferencesKey(name))
+                                            }
+                                        }
+                                    }
+                                    dataManagementMessage = "آمار تمرین، دفتر مرور و زمان‌های ثبت‌شده پاک شدند. رمز والدین، برنامه هفتگی و کتاب‌ها دست‌نخورده باقی ماندند."
+                                } catch (error: Exception) {
+                                    dataManagementMessage = error.message ?: "پاک‌سازی آمار انجام نشد."
+                                } finally {
+                                    dataManagementBusy = false
+                                }
+                            }
+                        },
+                        onDeleteAllBooks = {
+                            scope.launch {
+                                dataManagementBusy = true
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        val booksDirectory = File(context.filesDir, "books")
+                                        val canonicalTarget = booksDirectory.canonicalFile
+                                        val canonicalPrivateDirectory = context.filesDir.canonicalFile
+                                        if (canonicalTarget.parentFile != canonicalPrivateDirectory) {
+                                            throw SecurityException("مسیر کتابخانه خارج از فضای خصوصی برنامه است.")
+                                        }
+                                        if (booksDirectory.exists() && !booksDirectory.deleteRecursively()) {
+                                            throw IOException("حذف کامل پوشه کتاب‌ها انجام نشد؛ اطلاعات فهرست حفظ شد.")
+                                        }
+                                    }
+                                    context.dataStore.edit { preferences ->
+                                        val names = preferences.asMap().keys.map { it.name }
+                                            .filter(::isBookLibraryPreferenceName)
+                                        names.forEach { name ->
+                                            if (name.startsWith("book_last_page_")) {
+                                                preferences.remove(intPreferencesKey(name))
+                                            } else {
+                                                preferences.remove(stringPreferencesKey(name))
+                                            }
+                                        }
+                                    }
+                                    selectedBook = null
+                                    dataManagementMessage = "همه PDFهای واردشده، متن‌های OCR، نشانک‌ها و فهرست‌های کتاب حذف شدند."
+                                } catch (error: Exception) {
+                                    dataManagementMessage = error.message ?: "حذف کتابخانه انجام نشد."
+                                } finally {
+                                    dataManagementBusy = false
+                                }
+                            }
+                        },
+                        onBack = { dataManagementMessage = ""; page = "والدین" }
+                    ) else {
+                        page = "والدین-ورود"
+                    }
                     "کتابخانه" -> BookLibraryPage(
                         books = books,
                         message = bookMessage,
@@ -893,7 +997,7 @@ private fun GrowthApp(context: Context) {
                             }
                         }
                     )
-                    "تمرین" -> PracticePage(lesson, speech, reviewMode) { correct, total, outcomes ->
+                    "تمرین" -> PracticePage(lesson, speech, reviewMode, practiceSupportMode) { correct, total, outcomes ->
                         scope.launch {
                             context.dataStore.edit { preferences ->
                                 preferences[PRACTICE_COUNT] = (preferences[PRACTICE_COUNT] ?: 0) + total
@@ -967,6 +1071,23 @@ private fun GrowthApp(context: Context) {
                         speech.status,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { page = "پشتیبان" },
+                        dailyStudyLimitMinutes,
+                        practiceSupportMode,
+                        speech.enabled,
+                        speech.configuredRate,
+                        { value ->
+                            scope.launch { context.dataStore.edit { it[DAILY_STUDY_LIMIT_MINUTES] = normalizeDailyStudyLimitMinutes(value) } }
+                        },
+                        { value ->
+                            scope.launch { context.dataStore.edit { it[PRACTICE_SUPPORT_MODE] = normalizePracticeMode(value) } }
+                        },
+                        { value ->
+                            scope.launch { context.dataStore.edit { it[SPEECH_ENABLED] = value } }
+                        },
+                        { value ->
+                            scope.launch { context.dataStore.edit { it[SPEECH_RATE] = normalizeSpeechRate(value) } }
+                        },
+                        { dataManagementMessage = ""; page = "مدیریت داده‌ها" },
                         { unlocked = false; page = "خانه" }
                     ) else { page = "والدین-ورود" }
                 }
@@ -1645,22 +1766,24 @@ private fun createClozeDrafts(text: String): List<Pair<String, String>> {
 
 
 @Composable
-private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, speechInstallMessage: String, onInstallSpeech: () -> Unit, mistakeCount: Int, onReviewMistakes: () -> Unit, onLesson: (Lesson) -> Unit) {
+private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, speechInstallMessage: String, onInstallSpeech: () -> Unit, mistakeCount: Int, studyLimitMessage: String, onDismissStudyLimitMessage: () -> Unit, onReviewMistakes: () -> Unit, onLesson: (Lesson) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("صدای آوا 🎧", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    Text(speech.status, fontSize = 11.sp, color = if (speech.available) Forest else Color.Gray)
+                    Text(if (speech.enabled) speech.status else "صدای آوا با تنظیم والدین خاموش است.", fontSize = 11.sp, color = if (speech.available && speech.enabled) Forest else Color.Gray)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { speech.speak("سلام قهرمان کوچولو. من آوا هستم. امروز با آرامش و شادی یک قدم تازه برمی‌داریم.") },
-                            enabled = speech.available,
+                            enabled = speech.available && speech.enabled,
                             modifier = Modifier.weight(1f)
                         ) { Text("شنیدن خوشامدگویی") }
                         OutlinedButton(onClick = { speech.stop() }) { Text("توقف") }
                     }
-                    if (!speech.available) {
+                    if (!speech.enabled) {
+                        Text("برای روشن‌کردن دوباره صدا، والدین می‌توانند از پنل تنظیمات اقدام کنند.", fontSize = 10.sp, color = Ink)
+                    } else if (!speech.available) {
                         Text("برای خواندن فارسی بدون اینترنت، باید صدای فارسی محلی در موتور گفتار گوشی نصب باشد.", fontSize = 10.sp, color = Ink)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = onInstallSpeech, modifier = Modifier.weight(1f)) { Text("تنظیم داده گفتار", fontSize = 10.sp) }
@@ -1670,6 +1793,17 @@ private fun HomePage(done: Int, total: Int, speech: PersianSpeechController, spe
                         TextButton(onClick = { speech.refresh() }) { Text("بررسی دوباره موتور گفتار") }
                     }
                     if (speechInstallMessage.isNotBlank()) Text(speechInstallMessage, fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+        if (studyLimitMessage.isNotBlank()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("زمان آموزشی امروز به پایان رسیده", fontWeight = FontWeight.Bold, color = Ink)
+                        Text(studyLimitMessage, fontSize = 11.sp, color = Ink)
+                        TextButton(onClick = onDismissStudyLimitMessage) { Text("متوجه شدم") }
+                    }
                 }
             }
         }
@@ -2010,13 +2144,13 @@ private fun SchedulePage(
 }
 
 @Composable
-private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeReview:Boolean,onFinish:(Int,Int,List<QuestionOutcome>)->Unit) {
+private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeReview:Boolean,practiceMode:String,onFinish:(Int,Int,List<QuestionOutcome>)->Unit) {
  val questions=lesson.questions
  var questionIndex by remember(lesson.title,questions) { mutableIntStateOf(0) }
  var selected by remember(lesson.title,questions) { mutableIntStateOf(-1) }
  var answerChecked by remember(lesson.title,questions) { mutableStateOf(false) }
  var finished by remember(lesson.title,questions) { mutableStateOf(false) }
- var hintVisible by remember(lesson.title,questions) { mutableStateOf(false) }
+ var hintVisible by remember(lesson.title,questions,practiceMode) { mutableStateOf(showPracticeHintInitially(practiceMode)) }
  val answers=remember(lesson.title,questions) { mutableStateListOf<Int>().apply { repeat(questions.size) { add(-1) } } }
  val question=questions[questionIndex]
  val correctCount=calculateQuizScore(questions,answers)
@@ -2047,10 +2181,12 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
        OutlinedButton(onClick={ speech.speak(question.prompt + ". گزینه‌ها: " + question.options.joinToString(". ")) },enabled=speech.available,modifier=Modifier.weight(1f)) { Text("شنیدن سؤال و گزینه‌ها",fontSize=10.sp) }
        OutlinedButton(onClick={ speech.stop() }) { Text("توقف",fontSize=10.sp) }
       }
-      OutlinedButton(
-       onClick={ hintVisible=!hintVisible },
-       modifier=Modifier.fillMaxWidth()
-      ) { Text(if(hintVisible) "بستن راهنمای آوا" else "راهنمایی مرحله‌ای آوا 🌱") }
+      if (canOpenPracticeHint(practiceMode, answerChecked, selected == question.correctIndex)) {
+       OutlinedButton(
+        onClick={ hintVisible=!hintVisible },
+        modifier=Modifier.fillMaxWidth()
+       ) { Text(if(hintVisible) "بستن راهنمای آوا" else if(practiceMode == PRACTICE_MODE_CHALLENGE) "دیدن راهنما پس از تلاش" else "راهنمایی مرحله‌ای آوا 🌱") }
+      }
       if(hintVisible) {
        Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF5DF)),shape=RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -2092,7 +2228,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
        }
        Button(onClick={
         if(questionIndex==questions.lastIndex) finished=true
-        else { questionIndex++; selected=-1; answerChecked=false; hintVisible=false }
+        else { questionIndex++; selected=-1; answerChecked=false; hintVisible=showPracticeHintInitially(practiceMode) }
        },modifier=Modifier.fillMaxWidth()) { Text(if(questionIndex==questions.lastIndex) "دیدن نتیجه جلسه" else "سؤال بعدی") }
       } else {
        Button(onClick={ answers[questionIndex]=selected; answerChecked=true },enabled=selected>=0,modifier=Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
@@ -2144,7 +2280,7 @@ private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeR
     ) { Text(if(isMistakeReview) "ثبت نتیجه و بازگشت به فهرست مرور" else "ثبت نتیجه و بازگشت به درس‌ها") }
     OutlinedButton(onClick={
      answers.indices.forEach { answers[it]=-1 }
-     questionIndex=0; selected=-1; answerChecked=false; finished=false; hintVisible=false
+     questionIndex=0; selected=-1; answerChecked=false; finished=false; hintVisible=showPracticeHintInitially(practiceMode)
     },modifier=Modifier.fillMaxWidth()) { Text("یک بار دیگر تمرین می‌کنم") }
    }
   }
@@ -2242,7 +2378,31 @@ private fun BackupPage(
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, mistakeRecords: List<MistakeRecord>, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, weeklyLearningReport: LearningPeriodReport, monthlyLearningReport: LearningPeriodReport, speechStatus: String, onChangePin: () -> Unit, onBackup: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(
+    mode: String,
+    onMode: (String) -> Unit,
+    completed: Int,
+    practiceCount: Int,
+    correctCount: Int,
+    mistakeRecords: List<MistakeRecord>,
+    weeklyActivity: List<Pair<String, Int>>,
+    lessonStats: List<Triple<String, Int, Int>>,
+    weeklyLearningReport: LearningPeriodReport,
+    monthlyLearningReport: LearningPeriodReport,
+    speechStatus: String,
+    onChangePin: () -> Unit,
+    onBackup: () -> Unit,
+    dailyStudyLimitMinutes: Int,
+    practiceSupportMode: String,
+    speechEnabled: Boolean,
+    speechRate: Float,
+    onStudyLimitChange: (Int) -> Unit,
+    onPracticeModeChange: (String) -> Unit,
+    onSpeechEnabledChange: (Boolean) -> Unit,
+    onSpeechRateChange: (Float) -> Unit,
+    onDataManagement: () -> Unit,
+    onLock: () -> Unit
+) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
     val mistakeCount = mistakeRecords.size
@@ -2399,9 +2559,24 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                         Divider(color = Color(0xFFEDEFEA))
                         ParentActionRow("🗄️", "پشتیبان‌گیری و بازیابی", "ذخیره رمزگذاری‌شده تنظیمات و کتاب‌ها", onBackup)
                         Divider(color = Color(0xFFEDEFEA))
+                        ParentActionRow("🧹", "مدیریت و حذف داده‌ها", "پاک‌سازی انتخابی آمار یا فایل‌های کتاب", onDataManagement)
+                        Divider(color = Color(0xFFEDEFEA))
                         ParentActionRow("🚪", "خروج و قفل پنل", "بستن دسترسی والدین", onLock)
                     }
                 }
+            }
+            item {
+                ParentLearningControls(
+                    dailyStudyLimitMinutes = dailyStudyLimitMinutes,
+                    practiceSupportMode = practiceSupportMode,
+                    speechEnabled = speechEnabled,
+                    speechRate = speechRate,
+                    speechStatus = speechStatus,
+                    onStudyLimitChange = onStudyLimitChange,
+                    onPracticeModeChange = onPracticeModeChange,
+                    onSpeechEnabledChange = onSpeechEnabledChange,
+                    onSpeechRateChange = onSpeechRateChange
+                )
             }
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(17.dp)) {
