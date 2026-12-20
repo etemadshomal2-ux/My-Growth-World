@@ -2,7 +2,6 @@ package ir.mygrowthworld.app
 
 import android.Manifest
 import android.app.AlarmManager
-import android.app.BroadcastReceiver
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -147,7 +146,7 @@ internal class WeeklyReminderReceiver : AndroidBroadcastReceiver() {
                 val time = intent.getStringExtra(EXTRA_EVENT_TIME)
                 val title = intent.getStringExtra(EXTRA_EVENT_TITLE)
                 val dateText = intent.getStringExtra(EXTRA_EVENT_DATE)
-                val eventDate = runCatching { dateText?.let(LocalDate::parse) }.getOrNull()
+                val eventDate = runCatching { dateText?.let { LocalDate.parse(it) } }.getOrNull()
                 val item = items.firstOrNull {
                     it.day == day &&
                         normalizeWeeklyPlanTime(it.time) == time &&
@@ -170,6 +169,8 @@ internal class WeeklyReminderReceiver : AndroidBroadcastReceiver() {
                     enabled,
                     ZonedDateTime.now()
                 )
+            } catch (error: Exception) {
+                android.util.Log.w("WeeklyReminder", "Could not process scheduled weekly reminder", error)
             } finally {
                 pendingResult.finish()
             }
@@ -196,6 +197,8 @@ internal class WeeklyReminderRescheduleReceiver : AndroidBroadcastReceiver() {
                 val enabled = preferences[WEEKLY_REMINDERS_ENABLED] ?: false
                 val items = parseWeeklyPlan(preferences[WEEKLY_PLAN_KEY] ?: "")
                 WeeklyReminderScheduler.refresh(appContext, items, enabled)
+            } catch (error: Exception) {
+                android.util.Log.w("WeeklyReminder", "Could not restore weekly reminder schedule", error)
             } finally {
                 pendingResult.finish()
             }
