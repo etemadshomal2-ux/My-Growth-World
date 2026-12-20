@@ -98,6 +98,18 @@ class BasicAppTest {
     }
 
     @Test
+    fun ocrCorrectionNormalizesLineEndingsAndEnforcesSizeLimit() {
+        assertEquals("خط اول\nخط دوم", normalizeOcrEditableText("خط اول\r\nخط دوم\r"))
+        assertEquals("abc", normalizeOcrEditableText("abcdef", 3))
+        assertEquals("", normalizeOcrEditableText("متن", 0))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun ocrCorrectionRejectsNegativeMaximumLength() {
+        normalizeOcrEditableText("متن", -1)
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
