@@ -76,6 +76,28 @@ class BasicAppTest {
     }
 
     @Test
+    fun persianSpeechTextSplitsLongTextWithoutLosingNormalizedWords() {
+        val source = "واژه ".repeat(4000)
+        val expected = source.replace(Regex("\\s+"), " ").trim().take(12000)
+        val chunks = splitPersianSpeechText(source)
+        assertTrue(chunks.isNotEmpty())
+        assertTrue(chunks.all { it.isNotBlank() && it.length <= 3000 })
+        assertEquals(expected, chunks.joinToString(" "))
+    }
+
+    @Test
+    fun persianSpeechTextHandlesShortEmptyAndWhitespaceOnlyInput() {
+        assertTrue(splitPersianSpeechText("").isEmpty())
+        assertTrue(splitPersianSpeechText("   \\n  ").isEmpty())
+        assertEquals(listOf("سلام آوا"), splitPersianSpeechText("  سلام   آوا  "))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun persianSpeechTextRejectsNonPositiveChunkSize() {
+        splitPersianSpeechText("سلام", 0)
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
