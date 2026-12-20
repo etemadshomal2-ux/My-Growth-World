@@ -292,6 +292,10 @@ private val lessons=listOf(
 private val tasks = listOf("صبحانه و آماده شدن", "رفتن به مدرسه", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی کیف فردا", "خواب به‌موقع")
 private val onlineTasks = listOf("صبحانه و آماده‌سازی فضای درس", "بررسی اینترنت، شارژ و وسایل", "ورود به کلاس آنلاین", "استراحت چشم و حرکت بین کلاس‌ها", "ناهار و استراحت", "مرور درس‌های آنلاین", "انجام و ارسال تکالیف", "بازی و آماده‌سازی فردا")
 internal fun defaultTasksForMode(mode: String): List<String> = if (mode.equals("آنلاین", ignoreCase = true)) onlineTasks else tasks
+internal fun dailyTaskPreferenceName(date: String, mode: String, task: String): String {
+    val modeKey = if (mode.equals("آنلاین", ignoreCase = true)) "online" else "in_person"
+    return TASK_PREFIX + date + "_" + modeKey + "_" + task
+}
 private val weekDayNames = listOf("شنبه", "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه")
 
 @Composable
@@ -351,7 +355,23 @@ private fun GrowthApp(context: Context) {
     val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
     val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
-    val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX + today + "_") && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX + today + "_") }.toSet().intersect(scheduleTasks.toSet())
+    val donePrefix = TASK_PREFIX + today + "_" + if (mode.equals("آنلاین", ignoreCase = true)) "online_" else "in_person_"
+    val done = prefs.asMap().filter { it.key.name.startsWith(donePrefix) && it.value == true }.keys.map { it.name.removePrefix(donePrefix) }.toSet().intersect(scheduleTasks.toSet())
+    LaunchedEffect(today, mode, scheduleTasks) {
+        context.dataStore.edit { preferences ->
+            val legacyPrefix = TASK_PREFIX + today + "_"
+            val legacyEntries = preferences.asMap().filter { (key, _) ->
+                val legacyTask = key.name.removePrefix(legacyPrefix)
+                key.name.startsWith(legacyPrefix) && legacyTask in scheduleTasks
+            }
+            legacyEntries.forEach { (legacyKey, value) ->
+                val legacyTask = legacyKey.name.removePrefix(legacyPrefix)
+                val currentKey = booleanPreferencesKey(dailyTaskPreferenceName(today, mode, legacyTask))
+                if (value == true && preferences[currentKey] == null) preferences[currentKey] = true
+                preferences.remove(legacyKey)
+            }
+        }
+    }
     val weeklyActivity = (0..6).map { offset ->
         val date = java.time.LocalDate.now().minusDays(offset.toLong()).toString()
         val count = prefs.asMap().count { it.key.name.startsWith(TASK_PREFIX + date + "_") && it.value == true }
@@ -445,7 +465,7 @@ private fun GrowthApp(context: Context) {
                         weeklyPlan = weeklyPlan,
                         todayWeekday = todayWeekday,
                         onToggle = { task, checked ->
-                            scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
+                            scope.launch { context.dataStore.edit { it[booleanPreferencesKey(dailyTaskPreferenceName(today, mode, task))] = checked } }
                         },
                         onAddTask = { newTask ->
                             scope.launch {
@@ -462,7 +482,7 @@ private fun GrowthApp(context: Context) {
                                 context.dataStore.edit {
                                     val existing = (it[CUSTOM_TASKS] ?: "").split("\n").map { value -> value.trim() }.filter { value -> value.isNotBlank() && value != removed }
                                     it[CUSTOM_TASKS] = existing.joinToString("\n")
-                                    it.remove(booleanPreferencesKey(TASK_PREFIX + today + "_" + removed))
+                                    it.remove(booleanPreferencesKey(dailyTaskPreferenceName(today, mode, removed)))
                                 }
                             }
                         },
