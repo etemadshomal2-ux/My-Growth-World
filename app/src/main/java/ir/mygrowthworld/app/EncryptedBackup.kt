@@ -213,7 +213,6 @@ internal fun writeEncryptedBackup(
     val random = SecureRandom()
     val salt = ByteArray(SALT_LENGTH).also(random::nextBytes)
     val iv = ByteArray(IV_LENGTH).also(random::nextBytes)
-    val key = deriveBackupKey(password, salt)
     val header = ByteArrayOutputStream().apply {
         write(BACKUP_MAGIC)
         write(BACKUP_FORMAT_VERSION)
