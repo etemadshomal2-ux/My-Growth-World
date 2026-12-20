@@ -110,6 +110,22 @@ class BasicAppTest {
     }
 
     @Test
+    fun onlineSchoolModeUsesASeparateDailyPlan() {
+        val inPerson = defaultTasksForMode("حضوری")
+        val online = defaultTasksForMode("آنلاین")
+        assertNotEquals(inPerson, online)
+        assertTrue(inPerson.contains("رفتن به مدرسه"))
+        assertTrue(online.contains("ورود به کلاس آنلاین"))
+        assertFalse(inPerson.contains("ورود به کلاس آنلاین"))
+        assertFalse(online.contains("رفتن به مدرسه"))
+    }
+
+    @Test
+    fun unknownSchoolModeSafelyFallsBackToInPersonPlan() {
+        assertEquals(defaultTasksForMode("حضوری"), defaultTasksForMode("نامشخص"))
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
