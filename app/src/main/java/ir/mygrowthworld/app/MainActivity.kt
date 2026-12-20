@@ -625,6 +625,94 @@ private fun PinLoginPage(pin: String, onPin: (String) -> Unit, message: String, 
 }
 
 
+
+@Composable
+private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boolean) -> Unit) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7EEE9)), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("برنامه روزانه من 🌷", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("کارها را پس از انجام علامت بزن. استراحت و بازی هم بخشی از رشد هستند.", fontSize = 11.sp, color = Ink)
+                    Text("حالت آموزش: $mode", fontSize = 11.sp, color = Forest, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("پیشرفت امروز", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("${done.size} از ${tasks.size}", color = Forest, fontWeight = FontWeight.Bold)
+                    }
+                    LinearProgressIndicator(progress = { (done.size.toFloat() / tasks.size).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), color = Forest, trackColor = Color(0xFFE8ECE9))
+                }
+            }
+        }
+        items(tasks) { task ->
+            val checked = task in done
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (checked) Color(0xFFEAF1EC) else Color.White), shape = RoundedCornerShape(15.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { onToggle(task, !checked) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = checked, onCheckedChange = { onToggle(task, it) }, colors = CheckboxDefaults.colors(checkedColor = Forest))
+                    Spacer(Modifier.width(8.dp))
+                    Text(task, Modifier.weight(1f), fontSize = 13.sp, color = Ink, fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal)
+                    if (checked) Icon(Icons.Default.CheckCircle, contentDescription = "انجام شد", tint = Forest)
+                }
+            }
+        }
+        item { Text("برنامه پیشنهادی قابل تنظیم در نسخه‌های بعدی است؛ این فهرست فعلاً الگوی روزانه ساده است.", fontSize = 10.sp, color = Color.Gray) }
+    }
+}
+
+@Composable
+private fun PracticePage(lesson: Lesson, onFinish: (Boolean) -> Unit) {
+    var selected by remember(lesson.title) { mutableIntStateOf(-1) }
+    var submitted by remember(lesson.title) { mutableStateOf(false) }
+    val question = lesson.quiz
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${lesson.icon} تمرین با آوا", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text(lesson.title, fontSize = 12.sp, color = Forest)
+                    Text("با آرامش فکر کن؛ اشتباه کردن بخشی از یادگیری است.", fontSize = 11.sp, color = Ink)
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("پرسش امروز", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Forest)
+                    Text(question.prompt, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    question.options.forEachIndexed { index, option ->
+                        val isCorrect = submitted && index == question.correctIndex
+                        val isWrong = submitted && index == selected && selected != question.correctIndex
+                        Card(
+                            Modifier.fillMaxWidth().clickable(enabled = !submitted) { selected = index },
+                            colors = CardDefaults.cardColors(containerColor = when { isCorrect -> Color(0xFFE5F1E8); isWrong -> Rose; selected == index -> Lilac; else -> Color(0xFFF7F8F6) }),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = selected == index, onClick = { if (!submitted) selected = index }, enabled = !submitted)
+                                Text(option, Modifier.weight(1f), fontSize = 13.sp, color = Ink)
+                                if (isCorrect) Icon(Icons.Default.CheckCircle, contentDescription = "پاسخ درست", tint = Forest)
+                            }
+                        }
+                    }
+                    if (submitted) {
+                        Text(if (selected == question.correctIndex) "آفرین! پاسخ درست بود 🌟" else "اشکالی ندارد؛ با هم یاد می‌گیریم 🌱", fontWeight = FontWeight.Bold, color = Forest)
+                        Text(question.explanation, fontSize = 12.sp, color = Ink)
+                        Button(onClick = { onFinish(selected == question.correctIndex) }, modifier = Modifier.fillMaxWidth()) { Text("پایان تمرین") }
+                    } else {
+                        Button(onClick = { submitted = true }, enabled = selected >= 0, modifier = Modifier.fillMaxWidth()) { Text("بررسی پاسخ") }
+                    }
+                }
+            }
+        }
+        item { Text("این پرسش نمونه آموزشی است و هنوز بانک جامع فصل‌به‌فصل کتاب درسی محسوب نمی‌شود.", fontSize = 10.sp, color = Color.Gray) }
+    }
+}
+
 @Composable
 private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
