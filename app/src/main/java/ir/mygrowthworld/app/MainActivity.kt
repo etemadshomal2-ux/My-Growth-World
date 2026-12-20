@@ -78,12 +78,12 @@ private data class QuizQuestion(val prompt: String, val options: List<String>, v
 private data class Lesson(val title: String, val description: String, val icon: String, val quiz: QuizQuestion)
 private val lessons = listOf(
     Lesson("ریاضی", "عددها، عملیات و حل مسئله", "🔢", QuizQuestion("۲۴ مهره را بین ۴ گروه مساوی تقسیم می‌کنیم. سهم هر گروه چند مهره است؟", listOf("۴", "۶", "۸", "۱۲"), 1, "چون ۴ × ۶ = ۲۴، سهم هر گروه ۶ مهره است.")),
-    Lesson("فارسی و نگارش", "خواندن، واژه‌آموزی و نوشتن", "📚", QuizQuestion("در پایان یک جمله خبری معمولاً کدام نشانه می‌آید؟", listOf("؟", "!", "؛", "."), 3, "جمله خبری معمولاً با نقطه پایان می‌یابد.")),
+    Lesson("فارسی", "خواندن، درک متن و واژه‌آموزی", "📚", QuizQuestion("در پایان یک جمله خبری معمولاً کدام نشانه می‌آید؟", listOf("؟", "!", "؛", "."), 3, "جمله خبری معمولاً با نقطه پایان می‌یابد.")),
+    Lesson("نگارش فارسی", "جمله‌سازی، بندنویسی و درست‌نویسی", "✍️", QuizQuestion("کدام جمله نشانه‌گذاری درست‌تری دارد؟", listOf("امروز به مدرسه رفتم.", "امروز به مدرسه رفتم؟", "امروز به مدرسه رفتم؛", "امروز به مدرسه رفتم،"), 0, "جمله خبری کامل معمولاً با نقطه پایان می‌یابد.")),
     Lesson("علوم", "مشاهده، پرسش و آزمایش", "🔬", QuizQuestion("تبدیل آب مایع به بخار بر اثر گرما چه نام دارد؟", listOf("انجماد", "تبخیر", "ذوب", "میعان"), 1, "در تبخیر، آب مایع به بخار آب تبدیل می‌شود.")),
     Lesson("مطالعات اجتماعی", "خانه، مدرسه و جامعه", "🌍", QuizQuestion("برای نمایش ساده مکان‌ها از دید بالا از چه چیزی استفاده می‌کنیم؟", listOf("نقشه", "ساعت", "دماسنج", "خط‌کش"), 0, "نقشه، نمایش ساده و کوچک‌شده مکان‌هاست.")),
     Lesson("قرآن", "روخوانی و اندیشه در پیام‌ها", "🌱", QuizQuestion("کدام رفتار نمونه‌ای از راستگویی است؟", listOf("پنهان کردن اشتباه", "گفتن حقیقت با ادب", "سرزنش دوست", "قول بی‌عمل"), 1, "راستگویی یعنی حقیقت را درست و با ادب بیان کنیم.")),
     Lesson("هدیه‌های آسمان", "مهربانی، مسئولیت و ارزش‌ها", "💛", QuizQuestion("وسیله‌ای را از دوستت امانت گرفته‌ای؛ چه کار درست است؟", listOf("برای همیشه نگه دارم", "سالم و به‌موقع برگردانم", "به دیگری بدهم", "فراموش کنم"), 1, "امانت‌داری یعنی از وسیله مراقبت کنیم و آن را به صاحبش برگردانیم.")),
-    Lesson("انگلیسی تکمیلی", "واژه‌های ساده و روزمره", "🔤", QuizQuestion("معنی واژه انگلیسی book چیست؟", listOf("مداد", "کتاب", "خانه", "آب"), 1, "Book به معنی کتاب است."))
 )
 private val tasks = listOf("صبحانه و آماده شدن", "مرور کوتاه درس‌ها", "مدرسه یا کلاس آنلاین", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی وسایل فردا و خواب به‌موقع")
 
@@ -217,6 +217,10 @@ private fun GrowthApp(context: Context) {
                             context.dataStore.edit {
                                 it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + 1
                                 if (correct) it[CORRECT_COUNT] = (it[CORRECT_COUNT] ?: 0) + 1
+                                val attemptKey = intPreferencesKey("lesson_attempt_" + lesson.title)
+                                val correctKey = intPreferencesKey("lesson_correct_" + lesson.title)
+                                it[attemptKey] = (it[attemptKey] ?: 0) + 1
+                                if (correct) it[correctKey] = (it[correctKey] ?: 0) + 1
                             }
                         }
                         page = "درس‌ها"
@@ -264,6 +268,7 @@ private fun GrowthApp(context: Context) {
                     "والدین" -> if (unlocked) ParentPage(
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
                         done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, weeklyActivity,
+                        lessons.map { item -> Triple(item.title, prefs[intPreferencesKey("lesson_attempt_" + item.title)] ?: 0, prefs[intPreferencesKey("lesson_correct_" + item.title)] ?: 0) },
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { unlocked = false; page = "خانه" }
                     ) else { page = "والدین-ورود" }
@@ -714,7 +719,7 @@ private fun PracticePage(lesson: Lesson, onFinish: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, lessonStats: List<Triple<String, Int, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = if (practiceCount > 0) correctCount.toFloat() / practiceCount else 0f
     val maxActivity = weeklyActivity.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
@@ -803,10 +808,28 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
                 }
             }
             item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("گزارش تفکیکی درس‌ها", fontWeight = FontWeight.Bold, color = Ink)
+                        lessonStats.forEach { stat ->
+                            val rate = if (stat.second == 0) 0f else stat.third.toFloat() / stat.second
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(stat.first, fontSize = 12.sp, color = Ink)
+                                    Text(if (stat.second == 0) "بدون تمرین" else "${stat.third} از ${stat.second} درست", fontSize = 10.sp, color = Forest)
+                                }
+                                LinearProgressIndicator(progress = { rate }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Forest, trackColor = Color(0xFFE9EEEA))
+                            }
+                        }
+                        Text("این درصد فقط بر پایه سؤال‌های نمونه‌ای است که در برنامه ثبت شده‌اند و نشان‌دهنده تسلط رسمی درسی نیست.", fontSize = 10.sp, color = Color.Gray)
+                    }
+                }
+            }
+            item {
                 Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(17.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("محدودیت گزارش فعلی", fontWeight = FontWeight.Bold, color = Ink)
-                        Text("تحلیل تسلط فصل‌به‌فصل، روند نقاط ضعف و زمان واقعی مطالعه تا تکمیل بانک سؤال استاندارد و ثبت زمان دقیق ارائه نمی‌شود.", fontSize = 11.sp, color = Ink)
+                        Text("حدود گزارش", fontWeight = FontWeight.Bold, color = Ink)
+                        Text("برای گزارش تسلط معتبر، تعداد بیشتری سؤال استاندارد و پوشش فصل‌به‌فصل لازم است. زمان مطالعه نیز در این نسخه اندازه‌گیری نمی‌شود.", fontSize = 11.sp, color = Ink)
                     }
                 }
             }
