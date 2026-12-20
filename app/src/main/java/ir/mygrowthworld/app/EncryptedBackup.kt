@@ -69,6 +69,7 @@ internal fun encodeBackupSettings(settings: List<BackupSetting>): ByteArray {
             }
             val expectedValues = if (setting.type == "ss") setting.values.size in 0..1000 else setting.values.size == 1
             if (!expectedValues) throw IOException("ساختار مقدار پشتیبان معتبر نیست.")
+            validateBackupSettingValues(setting)
             writeBackupString(output, setting.name)
             output.writeUTF(setting.type)
             output.writeInt(setting.values.size)
@@ -111,6 +112,18 @@ internal fun decodeBackupSettings(bytes: ByteArray): List<BackupSetting> {
         }
         if (input.read() != -1) throw IOException("داده اضافی در فایل تنظیمات پشتیبان وجود دارد.")
         return result
+    }
+}
+
+private fun validateBackupSettingValues(setting: BackupSetting) {
+    val value = setting.values.singleOrNull()
+    when (setting.type) {
+        "b" -> if (value !in listOf("true", "false")) throw IOException("مقدار منطقی پشتیبان معتبر نیست.")
+        "i" -> if (value?.toIntOrNull() == null) throw IOException("عدد صحیح پشتیبان معتبر نیست.")
+        "l" -> if (value?.toLongOrNull() == null) throw IOException("عدد پشتیبان معتبر نیست.")
+        "f" -> if (value?.toFloatOrNull()?.isFinite() != true) throw IOException("عدد اعشاری پشتیبان معتبر نیست.")
+        "d" -> if (value?.toDoubleOrNull()?.isFinite() != true) throw IOException("عدد اعشاری پشتیبان معتبر نیست.")
+        "s", "ss" -> Unit
     }
 }
 
@@ -175,6 +188,18 @@ internal fun writeEncryptedBackup(
     val files = collectBackupFiles(booksDirectory)
     val totalBytes = files.sumOf { it.length() } + settingsBytes.size
     if (totalBytes > MAX_TOTAL_BACKUP_BYTES) throw IOException("حجم پشتیبان از سقف یک گیگابایت بیشتر است.")
+    preferencesToBackupSettings(preferences)
+        .filter { it.type == "s" && it.name.startsWith("book_") }
+        .forEach { setting ->
+            val filename = setting.name.removePrefix("book_")
+            if (!isSafeBackupPath(filename) || !filename.endsWith(".pdf", ignoreCase = true)) {
+                throw IOException("نام یکی از کتاب‌های ثبت‌شده معتبر نیست.")
+            }
+            val file = File(booksDirectory, filename)
+            if (!file.isFile || !hasPdfHeader(file)) {
+                throw IOException("یکی از کتاب‌های ثبت‌شده در حافظه یافت نشد یا PDF معتبر نیست.")
+            }
+        }
 
     val random = SecureRandom()
     val salt = ByteArray(SALT_LENGTH).also(random::nextBytes)
@@ -297,6 +322,18 @@ internal suspend fun restoreEncryptedBackup(
             }
             if (!hasManifest || !hasPreferences) throw IOException("فایل پشتیبان ناقص است.")
         }
+        restoredSettings
+            .filter { it.type == "s" && it.name.startsWith("book_") }
+            .forEach { setting ->
+                val filename = setting.name.removePrefix("book_")
+                if (!isSafeBackupPath(filename) || !filename.endsWith(".pdf", ignoreCase = true)) {
+                    throw IOException("نام یکی از کتاب‌های ثبت‌شده در پشتیبان معتبر نیست.")
+                }
+                val pdf = File(stagedBooks, filename)
+                if (!pdf.isFile || !hasPdfHeader(pdf)) {
+                    throw IOException("یکی از کتاب‌های ثبت‌شده در پشتیبان وجود ندارد یا معتبر نیست.")
+                }
+            }
 
         if (currentBooks.exists() && !currentBooks.renameTo(previousBooks)) {
             throw IOException("امکان نگهداری امن کتابخانه فعلی پیش از بازیابی وجود ندارد.")
@@ -417,7 +454,9 @@ private fun deriveBackupKey(password: CharArray, salt: ByteArray): SecretKeySpec
     } finally {
         spec.clearPassword()
     }
-    return SecretKeySpec(keyBytes, "AES")
+    val key = SecretKeySpec(keyBytes.copyOf(), "AES")
+    keyBytes.fill(0)
+    return key
 }
 
 private fun intToBytes(value: Int): ByteArray =
