@@ -2,7 +2,6 @@ package ir.mygrowthworld.app
 
 import android.content.Context
 import android.os.Bundle
-import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -30,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import java.security.MessageDigest
+import java.util.Base64
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
@@ -185,12 +185,12 @@ internal object PinSecurity {
     private const val ITERATIONS = 150_000
     fun create(pin: String): Pair<String, String> {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        return Base64.encodeToString(salt, Base64.NO_WRAP) to Base64.encodeToString(derive(pin, salt), Base64.NO_WRAP)
+        return Base64.getEncoder().withoutPadding().encodeToString(salt) to Base64.getEncoder().withoutPadding().encodeToString(derive(pin, salt))
     }
     fun verify(pin: String, saltText: String, hashText: String): Boolean {
         if (pin.length != 6 || saltText.isBlank() || hashText.isBlank()) return false
-        val salt = Base64.decode(saltText, Base64.NO_WRAP)
-        val expected = Base64.decode(hashText, Base64.NO_WRAP)
+        val salt = Base64.getDecoder().decode(saltText)
+        val expected = Base64.getDecoder().decode(hashText)
         return MessageDigest.isEqual(expected, derive(pin, salt))
     }
     private fun derive(pin: String, salt: ByteArray): ByteArray {
