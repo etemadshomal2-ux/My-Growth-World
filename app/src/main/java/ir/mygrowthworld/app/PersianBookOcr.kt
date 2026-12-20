@@ -25,7 +25,7 @@ internal object PersianBookOcr {
         installModel(context, File(tessRoot, "tessdata/$MODEL_NAME"))
         val api = TessBaseAPI()
         try {
-            if (!api.init(tessRoot.absolutePath, "fas")) {
+            if (!api.init(tessRoot.absolutePath, "fas", TessBaseAPI.OEM_LSTM_ONLY)) {
                 throw IOException("راه‌اندازی موتور OCR فارسی ناموفق بود.")
             }
             return ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
