@@ -234,11 +234,14 @@ internal fun writeEncryptedBackup(
         zip.write(settingsBytes)
         zip.closeEntry()
 
+        var streamedTotal = settingsBytes.size.toLong()
         files.forEach { file ->
             val relative = booksDirectory.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/')
             if (!isSafeBackupPath(relative)) throw IOException("نام فایل کتاب معتبر نیست.")
             zip.putNextEntry(ZipEntry("books/$relative"))
-            FileInputStream(file).use { input -> copyLimited(input, zip, MAX_SINGLE_FILE_BYTES) }
+            val copied = FileInputStream(file).use { input -> copyLimited(input, zip, MAX_SINGLE_FILE_BYTES) }
+            streamedTotal += copied
+            if (streamedTotal > MAX_TOTAL_BACKUP_BYTES) throw IOException("حجم پشتیبان از سقف یک گیگابایت بیشتر است.")
             zip.closeEntry()
         }
         zip.finish()
@@ -258,7 +261,9 @@ internal suspend fun restoreEncryptedBackup(
     val previousBooks = File(context.filesDir, "books_restore_previous")
     encryptedZip.delete()
     stagedBooks.deleteRecursively()
-    previousBooks.deleteRecursively()
+    if (previousBooks.exists()) {
+        throw IOException("پوشه بازیابی قبلی برای محافظت از داده‌ها حفظ شده است؛ بازیابی تازه متوقف شد.")
+    }
     var restoreCommitted = false
 
     try {
@@ -485,7 +490,7 @@ private fun intToBytes(value: Int): ByteArray =
         value.toByte()
     )
 
-private fun copyLimited(input: InputStream, output: OutputStream, maximumBytes: Long) {
+private fun copyLimited(input: InputStream, output: OutputStream, maximumBytes: Long): Long {
     var copied = 0L
     val buffer = ByteArray(BUFFER_SIZE)
     while (true) {
@@ -495,6 +500,7 @@ private fun copyLimited(input: InputStream, output: OutputStream, maximumBytes: 
         if (copied > maximumBytes) throw IOException("یکی از فایل‌های پشتیبان بیش از حد مجاز است.")
         output.write(buffer, 0, read)
     }
+    return copied
 }
 
 private fun InputStream.readBoundedBytes(maximumBytes: Int): ByteArray {
