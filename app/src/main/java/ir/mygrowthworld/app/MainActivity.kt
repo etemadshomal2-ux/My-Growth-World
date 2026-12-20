@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -476,6 +478,7 @@ private fun GrowthApp(context: Context) {
     }
     var page by remember { mutableStateOf("خانه") }
     var appInForeground by remember { mutableStateOf(false) }
+    var lastUserInteractionElapsed by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var unlocked by remember { mutableStateOf(false) }
     var lesson by remember { mutableStateOf(lessons.first()) }
     var reviewMode by remember { mutableStateOf(false) }
@@ -516,6 +519,7 @@ private fun GrowthApp(context: Context) {
         if (isStudyTrackingPage(page) && appInForeground) {
             var pendingSeconds = 0L
             var lastElapsedRealtime = SystemClock.elapsedRealtime()
+            lastUserInteractionElapsed = lastElapsedRealtime
 
             suspend fun flushStudyTime() {
                 val secondsToSave = pendingSeconds
@@ -530,17 +534,25 @@ private fun GrowthApp(context: Context) {
                 }
             }
 
+            fun collectActiveSeconds(nowElapsedRealtime: Long): Long {
+                val elapsedMillis = (nowElapsedRealtime - lastElapsedRealtime).coerceAtLeast(0L)
+                val idleAtIntervalStart = (lastElapsedRealtime - lastUserInteractionElapsed).coerceAtLeast(0L)
+                val activeMillis = calculateActiveStudyMillis(elapsedMillis, idleAtIntervalStart)
+                lastElapsedRealtime = nowElapsedRealtime
+                return activeMillis / 1_000L
+            }
+
             try {
                 while (true) {
-                    delay(15_000L)
+                    delay(5_000L)
                     val nowElapsedRealtime = SystemClock.elapsedRealtime()
-                    pendingSeconds += ((nowElapsedRealtime - lastElapsedRealtime) / 1_000L).coerceAtLeast(0L)
-                    lastElapsedRealtime = nowElapsedRealtime
-                    flushStudyTime()
+                    pendingSeconds += collectActiveSeconds(nowElapsedRealtime)
+                    flushStudyTimeIfReady@ run {
+                        if (pendingSeconds >= 15L) scope.launch { flushStudyTime() }
+                    }
                 }
             } finally {
-                val nowElapsedRealtime = SystemClock.elapsedRealtime()
-                pendingSeconds += ((nowElapsedRealtime - lastElapsedRealtime) / 1_000L).coerceAtLeast(0L)
+                pendingSeconds += collectActiveSeconds(SystemClock.elapsedRealtime())
                 flushStudyTime()
             }
         }
@@ -757,7 +769,26 @@ private fun GrowthApp(context: Context) {
                 }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 16.dp)
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.changes.any { change ->
+                                        change.pressed ||
+                                            change.previousPressed ||
+                                            change.position != change.previousPosition
+                                    }
+                                ) {
+                                    lastUserInteractionElapsed = SystemClock.elapsedRealtime()
+                                }
+                            }
+                        }
+                    }
+            ) {
                 Card(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 9.dp), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(12.dp)) {
@@ -2591,7 +2622,7 @@ private fun ParentPage(
                         ParentStatus("صدای فارسی آفلاین", speechStatus)
                         ParentStatus("مربی هوشمند مکالمه‌ای", "در این نسخه پیاده‌سازی نشده")
                         ParentStatus("گزارش خطاهای حل‌نشده", "فعال؛ محدود به ۲۸ سؤال تألیفی فعلی")
-                        ParentStatus("زمان مطالعه", "ثبت زمان foreground در تمرین و مطالعه PDF؛ ذخیره دوره‌ای روی دستگاه")
+                        ParentStatus("زمان مطالعه", "ثبت تعامل صفحه تا ۲ دقیقه پس از آخرین لمس؛ توقف هنگام پس‌زمینه یا خروج")
                         ParentStatus("گزارش هفتگی/ماهانه", "۷ و ۳۰ روز اخیر؛ تلاش و پاسخ به تفکیک درس، بدون ادعای تسلط رسمی")
                         ParentStatus("گزارش تحلیلی تسلط", "هنوز معتبر نیست؛ بانک سؤال جامع و تطبیق فصل‌به‌فصل لازم است")
                     }
