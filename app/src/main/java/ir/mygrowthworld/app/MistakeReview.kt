@@ -105,3 +105,33 @@ internal fun applyQuestionOutcomes(
 
     return updated.sortedByDescending { it.lastWrongAt }.take(MAX_MISTAKE_RECORDS)
 }
+
+
+internal data class MistakeLessonSummary(
+    val lessonTitle: String,
+    val questionCount: Int,
+    val wrongAttempts: Int
+)
+
+internal fun summarizeMistakesByLesson(records: List<MistakeRecord>): List<MistakeLessonSummary> =
+    records.groupBy { it.lessonTitle }
+        .map { (lessonTitle, entries) ->
+            MistakeLessonSummary(
+                lessonTitle = lessonTitle,
+                questionCount = entries.size,
+                wrongAttempts = entries.sumOf { it.wrongAttempts }
+            )
+        }
+        .sortedWith(compareByDescending<MistakeLessonSummary> { it.wrongAttempts }
+            .thenByDescending { it.questionCount }
+            .thenBy { it.lessonTitle })
+
+internal fun mostFrequentMistakes(records: List<MistakeRecord>, limit: Int = 5): List<MistakeRecord> {
+    require(limit >= 0) { "limit must not be negative" }
+    return records.sortedWith(
+        compareByDescending<MistakeRecord> { it.wrongAttempts }
+            .thenByDescending { it.lastWrongAt }
+            .thenBy { it.lessonTitle }
+            .thenBy { it.questionPrompt }
+    ).take(limit)
+}
