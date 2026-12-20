@@ -191,6 +191,43 @@ class BasicAppTest {
     }
 
     @Test
+    fun bookSectionsRoundTripPersianTitlesAndSortByStartPage() {
+        val sections = listOf(
+            BookSection(12, 19, "فصل سوم"),
+            BookSection(2, 5, "درس اول"),
+            BookSection(6, 11, "درس دوم")
+        )
+        assertEquals(
+            listOf(
+                BookSection(2, 5, "درس اول"),
+                BookSection(6, 11, "درس دوم"),
+                BookSection(12, 19, "فصل سوم")
+            ),
+            parseBookSections(serializeBookSections(sections))
+        )
+    }
+
+    @Test
+    fun bookSectionUpsertReplacesSameStartPageAndEnforcesLimit() {
+        val initial = listOf(BookSection(1, 4, "مقدمه"), BookSection(5, 9, "درس"))
+        assertEquals(
+            listOf(BookSection(1, 4, "مقدمه"), BookSection(5, 10, "درس اصلاح‌شده")),
+            upsertBookSection(initial, BookSection(5, 10, "درس اصلاح‌شده"))
+        )
+        val maximum = (1..MAX_BOOK_SECTIONS).map { BookSection(it * 2, it * 2 + 1, "بخش $it") }
+        assertEquals(MAX_BOOK_SECTIONS, upsertBookSection(maximum, BookSection(500, 501, "بخش جدید")).size)
+        assertEquals("فصل اصلاح‌شده", upsertBookSection(maximum, BookSection(20, 30, "فصل اصلاح‌شده")).first { it.startPage == 20 }.title)
+    }
+
+    @Test
+    fun bookSectionParserRejectsInvalidPageRangesAndTitles() {
+        assertTrue(parseBookSections("0|2|Zg").isEmpty())
+        assertTrue(parseBookSections("4|3|Zg").isEmpty())
+        assertTrue(parseBookSections("1|2|*").isEmpty())
+        assertTrue(parseBookSections(serializeBookSections(listOf(BookSection(1, 2, "x".repeat(61))))).isEmpty())
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
