@@ -389,10 +389,19 @@ private fun BookLibraryPage(
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("فهرست کتاب‌های پایه چهارم — سال تحصیلی ۱۴۰۵–۱۴۰۶", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text("آموزش قرآن • هدیه‌های آسمان • فارسی • نگارش فارسی • ریاضی • علوم تجربی • مطالعات اجتماعی", fontSize = 12.sp)
-                    Text("نسخه PDF را از پایگاه رسمی دریافت کن؛ سپس از دکمه واردسازی، فایل را به کتابخانه آفلاین اضافه کن.", fontSize = 12.sp)
-                    Button(onClick = onOfficialSource, modifier = Modifier.fillMaxWidth()) { Text("بازکردن پایگاه رسمی کتاب‌های درسی") }
-                    OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("انتخاب و واردسازی PDF از گوشی") }
-                    Text("فایل‌ها در حافظه خصوصی برنامه ذخیره می‌شوند و برای مطالعه بعدی به اینترنت نیاز ندارند.", fontSize = 11.sp, color = Color.Gray)
+                    Text("هفت کتاب پایه چهارم برای سال تحصیلی ۱۴۰۵–۱۴۰۶. دریافت نسخه الکترونیکی رسمی رایگان است.", fontSize = 12.sp)
+                    Button(onClick = onOfficialSource, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("دانلود کتاب‌های درسی از منبع رسمی")
+                    }
+                    Text("روش دریافت: ۱) سال تحصیلی ۱۴۰۵–۱۴۰۶ را انتخاب کن. ۲) دوره ابتدایی و پایه چهارم را پیدا کن. ۳) PDF هر کتاب را دریافت کن. ۴) به برنامه برگرد و فایل را وارد کن.", fontSize = 11.sp, color = Ink)
+                    OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.LibraryAdd, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("افزودن کتاب دانلودشده به کتابخانه آفلاین")
+                    }
+                    Text("پس از واردسازی، کتاب بدون اینترنت باز می‌شود. دانلود از پایگاه رسمی در مرورگر انجام می‌شود؛ برنامه فایل کتاب را از سایت شخص ثالث دریافت نمی‌کند.", fontSize = 11.sp, color = Color.Gray)
                 }
             }
         }
