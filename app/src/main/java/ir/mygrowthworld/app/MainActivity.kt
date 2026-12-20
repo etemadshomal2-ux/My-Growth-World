@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -556,6 +557,7 @@ private fun GrowthApp(context: Context) {
                                     it.remove(stringPreferencesKey(BOOK_SUBJECT_PREFIX + filename))
                                     it.remove(intPreferencesKey("book_last_page_" + File(filename).nameWithoutExtension))
                                     it.remove(stringPreferencesKey("bookmark_entries_" + File(filename).nameWithoutExtension))
+                                    it.remove(stringPreferencesKey("sections_for_book_" + File(filename).nameWithoutExtension))
                                 }
                                 if (selectedBook?.first == filename) {
                                     selectedBook = null
@@ -890,10 +892,16 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     var pageRestored by remember(file.absolutePath) { mutableStateOf(false) }
     val progressKey = remember(file.absolutePath) { intPreferencesKey("book_last_page_" + file.nameWithoutExtension) }
     val bookmarkKey = remember(file.absolutePath) { stringPreferencesKey("bookmark_entries_" + file.nameWithoutExtension) }
+    val sectionKey = remember(file.absolutePath) { stringPreferencesKey("sections_for_book_" + file.nameWithoutExtension) }
     val bookmarkPreferences by context.dataStore.data.collectAsState(initial = emptyPreferences())
     val bookmarks = remember(bookmarkPreferences[bookmarkKey]) { parseBookBookmarks(bookmarkPreferences[bookmarkKey] ?: "") }
+    val sections = remember(bookmarkPreferences[sectionKey]) { parseBookSections(bookmarkPreferences[sectionKey] ?: "") }
     var bookmarkTitle by remember(file.absolutePath) { mutableStateOf("") }
     var bookmarkMessage by remember(file.absolutePath) { mutableStateOf("") }
+    var sectionTitle by remember(file.absolutePath) { mutableStateOf("") }
+    var sectionStartPage by remember(file.absolutePath) { mutableStateOf("1") }
+    var sectionEndPage by remember(file.absolutePath) { mutableStateOf("1") }
+    var sectionMessage by remember(file.absolutePath) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(file.absolutePath) {
@@ -944,7 +952,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
         loading = false
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("بازگشت") }
             Text(title, Modifier.weight(1f), maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -1024,7 +1032,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         bitmap?.let {
-            Image(bitmap = it.asImageBitmap(), contentDescription = "صفحه PDF", modifier = Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
+            Image(bitmap = it.asImageBitmap(), contentDescription = "صفحه PDF", modifier = Modifier.fillMaxWidth().height(360.dp), contentScale = ContentScale.Fit)
         }
         Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
