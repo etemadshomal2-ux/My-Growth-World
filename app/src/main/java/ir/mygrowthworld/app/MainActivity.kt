@@ -677,14 +677,32 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     var ocrBusy by remember(file.absolutePath) { mutableStateOf(false) }
     var ocrText by remember(file.absolutePath) { mutableStateOf("") }
     var ocrMessage by remember(file.absolutePath) { mutableStateOf("") }
+    var ocrEditing by remember(file.absolutePath) { mutableStateOf(false) }
+    var ocrSaving by remember(file.absolutePath) { mutableStateOf(false) }
+    var pageRestored by remember(file.absolutePath) { mutableStateOf(false) }
+    val progressKey = remember(file.absolutePath) { intPreferencesKey("book_last_page_" + file.nameWithoutExtension) }
+    val readerPrefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(file.absolutePath, pageIndex) {
-        ocrText = withContext(Dispatchers.IO) { ocrTextFile(file, pageIndex + 1).takeIf { it.isFile }?.readText(Charsets.UTF_8) ?: "" }
+    LaunchedEffect(file.absolutePath) {
+        val storedPage = context.dataStore.data.first()[progressKey] ?: 0
+        pageIndex = storedPage.coerceAtLeast(0)
+        pageRestored = true
+    }
+
+    LaunchedEffect(file.absolutePath, pageIndex, pageRestored) {
+        if (pageRestored) context.dataStore.edit { it[progressKey] = pageIndex.coerceAtLeast(0) }
+    }
+
+    LaunchedEffect(file.absolutePath, pageIndex, pageRestored) {
+        if (!pageRestored) return@LaunchedEffect
+        ocrText = withContext(Dispatchers.IO) { ocrTextFile(file, pageIndex + 1).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.take(20000) ?: "" }
+        ocrEditing = false
         ocrMessage = ""
     }
 
-    LaunchedEffect(file.absolutePath, pageIndex) {
+    LaunchedEffect(file.absolutePath, pageIndex, pageRestored) {
+        if (!pageRestored) return@LaunchedEffect
         loading = true
         val rendered = withContext(Dispatchers.IO) {
             runCatching {
@@ -720,9 +738,9 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
             Text(title, Modifier.weight(1f), maxLines = 1, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) }, enabled = pageIndex > 0) { Text("صفحه قبل") }
+            OutlinedButton(onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) }, enabled = pageRestored && pageIndex > 0) { Text("صفحه قبل") }
             Text(if (pageCount > 0) "صفحه " + (pageIndex + 1) + " از " + pageCount else "در حال آماده‌سازی", fontSize = 12.sp)
-            OutlinedButton(onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) }, enabled = pageCount > 0 && pageIndex < pageCount - 1) { Text("صفحه بعد") }
+            OutlinedButton(onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) }, enabled = pageRestored && pageCount > 0 && pageIndex < pageCount - 1) { Text("صفحه بعد") }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -732,7 +750,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
         Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("استخراج متن فارسی از کتاب", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("OCR کاملاً آفلاین است. هر نوبت حداکثر پنج صفحه پردازش می‌شود تا فشار پردازشی و مصرف باتری کنترل شود.", fontSize = 11.sp)
+                Text("OCR کاملاً آفلاین است. هر نوبت حداکثر پنج صفحه پردازش می‌شود؛ آخرین صفحه مطالعه هم روی همین گوشی ذخیره می‌شود.", fontSize = 11.sp)
                 Button(
                     onClick = {
                         scope.launch {
@@ -777,7 +795,49 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                         OutlinedButton(onClick = { speech.stop() }) { Text("توقف صدا") }
                     }
                     Text(speech.status, fontSize = 10.sp, color = Color.Gray)
-                    Text(ocrText, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { ocrEditing = !ocrEditing }, modifier = Modifier.weight(1f)) {
+                            Text(if (ocrEditing) "پایان ویرایش" else "اصلاح متن OCR")
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    ocrSaving = true
+                                    val editedText = ocrText.take(20000)
+                                    runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val target = ocrTextFile(file, pageIndex + 1)
+                                            target.parentFile?.mkdirs()
+                                            target.writeText(editedText, Charsets.UTF_8)
+                                        }
+                                    }.onSuccess {
+                                        ocrText = editedText
+                                        ocrEditing = false
+                                        ocrMessage = "متن اصلاح‌شده این صفحه روی گوشی ذخیره شد."
+                                    }.onFailure {
+                                        ocrMessage = "ذخیره متن انجام نشد: " + (it.message ?: "خطای فایل")
+                                    }
+                                    ocrSaving = false
+                                }
+                            },
+                            enabled = ocrEditing && !ocrSaving,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (ocrSaving) "در حال ذخیره..." else "ذخیره اصلاحات") }
+                    }
+                    if (ocrEditing) {
+                        OutlinedTextField(
+                            value = ocrText,
+                            onValueChange = { value -> if (value.length <= 20000) ocrText = value },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 5,
+                            maxLines = 12,
+                            label = { Text("متن OCR را با کمک والد اصلاح کن") }
+                        )
+                        Text("حداکثر ۲۰٬۰۰۰ نویسه؛ تغییرات تا زمان فشردن ذخیره اصلاحات ماندگار نمی‌شوند.", fontSize = 10.sp, color = Color.Gray)
+                    } else {
+                        Text(ocrText, fontSize = 12.sp)
+                    }
+                    if (ocrMessage.isNotBlank()) Text(ocrMessage, fontSize = 10.sp, color = Forest)
                     Divider()
                     Text("تمرین‌های پیشنهادی برای بازبینی والد", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     if (drafts.isEmpty()) {
