@@ -2098,7 +2098,7 @@ private fun BackupPage(
     onRestore: () -> Unit,
     onBack: () -> Unit
 ) {
-    val passwordValid = validateBackupPassword(password.toCharArray())
+    val passwordValid = validateBackupPassword(password)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
