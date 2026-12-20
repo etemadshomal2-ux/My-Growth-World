@@ -603,6 +603,7 @@ private fun GrowthApp(context: Context) {
                                     it.remove(intPreferencesKey("book_last_page_" + File(filename).nameWithoutExtension))
                                     it.remove(stringPreferencesKey("bookmark_entries_" + File(filename).nameWithoutExtension))
                                     it.remove(stringPreferencesKey("sections_for_book_" + File(filename).nameWithoutExtension))
+                                    it.remove(stringPreferencesKey("section_metadata_for_book_" + File(filename).nameWithoutExtension))
                                 }
                                 if (selectedBook?.first == filename) {
                                     selectedBook = null
@@ -938,15 +939,21 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     val progressKey = remember(file.absolutePath) { intPreferencesKey("book_last_page_" + file.nameWithoutExtension) }
     val bookmarkKey = remember(file.absolutePath) { stringPreferencesKey("bookmark_entries_" + file.nameWithoutExtension) }
     val sectionKey = remember(file.absolutePath) { stringPreferencesKey("sections_for_book_" + file.nameWithoutExtension) }
+    val sectionMetadataKey = remember(file.absolutePath) { stringPreferencesKey("section_metadata_for_book_" + file.nameWithoutExtension) }
     val bookmarkPreferences by context.dataStore.data.collectAsState(initial = emptyPreferences())
     val bookmarks = remember(bookmarkPreferences[bookmarkKey]) { parseBookBookmarks(bookmarkPreferences[bookmarkKey] ?: "") }
     val sections = remember(bookmarkPreferences[sectionKey]) { parseBookSections(bookmarkPreferences[sectionKey] ?: "") }
+    val sectionMetadata = remember(bookmarkPreferences[sectionMetadataKey]) { parseBookSectionMetadata(bookmarkPreferences[sectionMetadataKey] ?: "") }
     var bookmarkTitle by remember(file.absolutePath) { mutableStateOf("") }
     var bookmarkMessage by remember(file.absolutePath) { mutableStateOf("") }
     var sectionTitle by remember(file.absolutePath) { mutableStateOf("") }
     var sectionStartPage by remember(file.absolutePath) { mutableStateOf("1") }
     var sectionEndPage by remember(file.absolutePath) { mutableStateOf("1") }
     var sectionMessage by remember(file.absolutePath) { mutableStateOf("") }
+    var editingMetadataStartPage by remember(file.absolutePath) { mutableStateOf<Int?>(null) }
+    var metadataGoal by remember(file.absolutePath) { mutableStateOf("") }
+    var metadataParentNote by remember(file.absolutePath) { mutableStateOf("") }
+    var metadataMessage by remember(file.absolutePath) { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val sectionStartNumber = normalizeWeeklyPlanDigits(sectionStartPage).toIntOrNull()
     val sectionEndNumber = normalizeWeeklyPlanDigits(sectionEndPage).toIntOrNull()
