@@ -110,6 +110,15 @@ class BasicAppTest {
     }
 
     @Test
+    fun dailyCompletionKeysAreSeparatedBySchoolMode() {
+        val inPersonKey = dailyTaskPreferenceName("2026-12-20", "حضوری", "ناهار و استراحت")
+        val onlineKey = dailyTaskPreferenceName("2026-12-20", "آنلاین", "ناهار و استراحت")
+        assertNotEquals(inPersonKey, onlineKey)
+        assertTrue(inPersonKey.contains("_in_person_"))
+        assertTrue(onlineKey.contains("_online_"))
+    }
+
+    @Test
     fun onlineSchoolModeUsesASeparateDailyPlan() {
         val inPerson = defaultTasksForMode("حضوری")
         val online = defaultTasksForMode("آنلاین")
