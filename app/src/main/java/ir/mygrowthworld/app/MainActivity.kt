@@ -86,10 +86,11 @@ private fun GrowthApp(context: Context) {
         if (remaining > 0) delay(remaining)
         lockTick++
     }
+    val today = java.time.LocalDate.now().toString()
     val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
     val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
-    val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX) && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX) }.toSet()
+    val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX + today + "_") && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX + today + "_") }.toSet()
     val mode = prefs[SCHOOL_MODE] ?: "حضوری"
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Forest, background = Canvas, surface = Color.White, onSurface = Ink)) {
@@ -123,7 +124,7 @@ private fun GrowthApp(context: Context) {
                     "خانه" -> HomePage(done.size) { lesson = it; answer = ""; hint = false; page = "تمرین" }
                     "درس‌ها" -> LessonsPage { lesson = it; answer = ""; hint = false; page = "تمرین" }
                     "برنامه" -> SchedulePage(done, mode) { task, checked ->
-                        scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + task)] = checked } }
+                        scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + today + "_" + task)] = checked } }
                     }
                     "تمرین" -> PracticePage(lesson, answer, { answer = it }, hint, { hint = !hint }) {
                         scope.launch { context.dataStore.edit { it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + 1 } }
