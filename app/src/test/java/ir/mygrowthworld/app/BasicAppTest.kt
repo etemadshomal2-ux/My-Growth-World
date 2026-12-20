@@ -36,6 +36,44 @@ class BasicAppTest {
     }
 
     @Test
+    fun weeklyPlanRoundTripsPersianTitlesAndSortsByDayAndTime() {
+        val entries = listOf(
+            WeeklyPlanItem(3, "16:15", "کلاس ریاضی"),
+            WeeklyPlanItem(0, "08:00", "صبحانه|مطالعه"),
+            WeeklyPlanItem(0, "07:30", "کتاب فارسی")
+        )
+        assertEquals(
+            listOf(
+                WeeklyPlanItem(0, "07:30", "کتاب فارسی"),
+                WeeklyPlanItem(0, "08:00", "صبحانه|مطالعه"),
+                WeeklyPlanItem(3, "16:15", "کلاس ریاضی")
+            ),
+            parseWeeklyPlan(serializeWeeklyPlan(entries))
+        )
+    }
+
+    @Test
+    fun weeklyPlanAcceptsPersianDigitsAndRejectsInvalidTimesAndRows() {
+        assertEquals("08:15", normalizeWeeklyPlanTime("۰۸:۱۵"))
+        assertEquals("08:15", normalizeWeeklyPlanTime("0815"))
+        assertTrue(isValidWeeklyPlanTime("۰۸:۱۵"))
+        assertFalse(isValidWeeklyPlanTime("24:00"))
+        assertFalse(isValidWeeklyPlanTime("16:60"))
+        assertFalse(isValidWeeklyPlanTime("abc16:00"))
+        assertTrue(parseWeeklyPlan("7|09:00|eA\\n0|24:00|eA\\n0|08:00|*").isEmpty())
+    }
+
+    @Test
+    fun weeklyPlanSerializationEnforcesFiftyItemLimit() {
+        val entries = (0 until 55).map { index ->
+            val hour = index / 60
+            val minute = index % 60
+            WeeklyPlanItem(index % 7, "%02d:%02d".format(hour, minute), "فعالیت $index")
+        }
+        assertEquals(50, parseWeeklyPlan(serializeWeeklyPlan(entries)).size)
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
