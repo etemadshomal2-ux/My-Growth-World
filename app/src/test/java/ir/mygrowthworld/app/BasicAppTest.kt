@@ -135,6 +135,26 @@ class BasicAppTest {
     }
 
     @Test
+    fun bookSubjectNormalizationAcceptsOnlyKnownGradeFourSubjects() {
+        assertEquals("ریاضی", normalizeBookSubject("ریاضی"))
+        assertEquals(UNASSIGNED_BOOK_SUBJECT, normalizeBookSubject("نامعتبر"))
+        assertEquals(UNASSIGNED_BOOK_SUBJECT, normalizeBookSubject(""))
+    }
+
+    @Test
+    fun bookLibraryFilterSeparatesSubjectsAndKeepsUnassignedBooks() {
+        val books = listOf(
+            BookEntry("math.pdf", "ریاضی چهارم", "ریاضی"),
+            BookEntry("science.pdf", "علوم چهارم", "علوم تجربی"),
+            BookEntry("old.pdf", "کتاب واردشده قدیمی", "درس ناشناخته")
+        )
+        assertEquals(3, filterBooksBySubject(books, "همه").size)
+        assertEquals(listOf("math.pdf"), filterBooksBySubject(books, "ریاضی").map { it.filename })
+        assertEquals(listOf("old.pdf"), filterBooksBySubject(books, UNASSIGNED_BOOK_SUBJECT).map { it.filename })
+        assertTrue(filterBooksBySubject(books, "هدیه‌های آسمان").isEmpty())
+    }
+
+    @Test
     fun accuracyIsBoundedAndHandlesEmptyHistory() {
         assertEquals(0, calculateAccuracyPercent(0, 0))
         assertEquals(50, calculateAccuracyPercent(1, 2))
