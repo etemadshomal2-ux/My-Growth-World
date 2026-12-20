@@ -1,14 +1,16 @@
 package ir.mygrowthworld.app
 
+import android.content.Context
 import android.os.Bundle
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -17,14 +19,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
-private val ComponentActivity.dataStore by preferencesDataStore(name = "growth_world")
+private val Context.dataStore by preferencesDataStore(name = "growth_world")
+private val PIN_SALT = stringPreferencesKey("parent_pin_salt")
+private val PIN_HASH = stringPreferencesKey("parent_pin_hash")
+private val FAILURES = intPreferencesKey("parent_pin_failures")
+private val LOCK_UNTIL = longPreferencesKey("parent_pin_lock_until")
+private val SCHOOL_MODE = stringPreferencesKey("school_mode")
+private val PRACTICE_COUNT = intPreferencesKey("practice_count")
+private const val TASK_PREFIX = "task_"
 private val Forest = Color(0xFF688B78)
 private val Ink = Color(0xFF303A38)
 private val Canvas = Color(0xFFF1F2EF)
@@ -34,98 +50,169 @@ private val Rose = Color(0xFFF9E5EB)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { GrowthApp() }
+        setContent { GrowthApp(applicationContext) }
     }
 }
 
-private data class Lesson(val title: String, val subject: String, val icon: String)
+private data class Lesson(val title: String, val description: String, val icon: String, val question: String)
 private val lessons = listOf(
-    Lesson("ریاضی", "تمرین عددها و مسئله‌ها", "🔢"),
-    Lesson("فارسی و نگارش", "خواندن، واژه‌ها و نوشتن", "📚"),
-    Lesson("علوم", "کشف دنیای اطراف", "🔬"),
-    Lesson("مطالعات اجتماعی", "زندگی و جامعه", "🌍"),
-    Lesson("قرآن", "روخوانی و پیام‌های قرآنی", "🌱"),
-    Lesson("هدیه‌های آسمان", "مهربانی و ارزش‌ها", "💛"),
-    Lesson("انگلیسی", "واژه‌های ساده و روزمره", "🔤")
+    Lesson("ریاضی", "عددها، عملیات و حل مسئله", "🔢", "۲۴ مهره را بین ۴ گروه مساوی تقسیم کن. در هر گروه چند مهره قرار می‌گیرد؟"),
+    Lesson("فارسی و نگارش", "خواندن، واژه‌آموزی و نوشتن", "📚", "یک بند کوتاه درباره یک کار مهربانانه بنویس. آغاز، میانه و پایان داشته باشد."),
+    Lesson("علوم", "مشاهده، پرسش و آزمایش", "🔬", "سه تغییر در طبیعت را نام ببر و بگو کدام‌یک برگشت‌پذیر است."),
+    Lesson("مطالعات اجتماعی", "خانه، مدرسه و جامعه", "🌍", "برای همکاری بهتر در کلاس، دو پیشنهاد عملی بنویس."),
+    Lesson("قرآن", "روخوانی و اندیشه در پیام‌ها", "🌱", "با همراهی والد، یک پیام اخلاقی از درس امروز را با زبان خودت توضیح بده."),
+    Lesson("هدیه‌های آسمان", "مهربانی، مسئولیت و ارزش‌ها", "💛", "یک نمونه از مسئولیت‌پذیری در خانه یا مدرسه تعریف کن."),
+    Lesson("انگلیسی تکمیلی", "واژه‌های ساده و روزمره", "🔤", "سه واژه انگلیسی درباره خانواده را بنویس و معنی فارسی آن‌ها را بگو.")
 )
+private val tasks = listOf("صبحانه و آماده شدن", "مرور کوتاه درس‌ها", "مدرسه یا کلاس آنلاین", "ناهار و استراحت", "بازی و تحرک آزاد", "انجام تکالیف مدرسه", "تمرین کوتاه با آوا", "آماده‌سازی وسایل فردا و خواب به‌موقع")
 
 @Composable
-private fun GrowthApp() {
-    var page by remember { mutableStateOf("خانه") }
-    var parentUnlocked by remember { mutableStateOf(false) }
-    var pin by remember { mutableStateOf("") }
-    var selectedLesson by remember { mutableStateOf(lessons.first()) }
-    var answer by remember { mutableStateOf("") }
-    var showHint by remember { mutableStateOf(false) }
-    val activity = androidx.compose.ui.platform.LocalContext.current as ComponentActivity
+private fun GrowthApp(context: Context) {
     val scope = rememberCoroutineScope()
-    val done by activity.dataStore.data.collectAsState(initial = androidx.datastore.preferences.core.emptyPreferences())
-    val completed = done.asMap().filterKeys { it.name.startsWith("task_") }.filterValues { it == true }.keys.map { it.name.removePrefix("task_") }.toSet()
-    val tasks = listOf("آماده شدن و صبحانه", "مرور کوتاه درس‌ها", "مدرسه و کلاس‌ها", "استراحت و بازی آزاد", "انجام تکالیف", "مطالعه و تمرین با آوا", "آماده‌سازی وسایل فردا")
+    val prefs by context.dataStore.data.collectAsState(initial = emptyPreferences())
+    var page by remember { mutableStateOf("خانه") }
+    var unlocked by remember { mutableStateOf(false) }
+    var lesson by remember { mutableStateOf(lessons.first()) }
+    var answer by remember { mutableStateOf("") }
+    var hint by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
+    val lockUntil = prefs[LOCK_UNTIL] ?: 0L
+    val locked = System.currentTimeMillis() < lockUntil
+    val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX) && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX) }.toSet()
+    val mode = prefs[SCHOOL_MODE] ?: "حضوری"
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Forest, background = Canvas, surface = Color.White, onSurface = Ink)) {
-        Scaffold(
-            containerColor = Canvas,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White) {
-                    listOf("خانه", "درس‌ها", "برنامه", "والدین").forEach { item ->
-                        NavigationBarItem(
-                            selected = page == item,
-                            onClick = { if (item == "والدین" && !parentUnlocked) page = "ورود والدین" else page = item },
-                            icon = { Icon(when (item) { "خانه" -> Icons.Default.Home; "درس‌ها" -> Icons.Default.MenuBook; "برنامه" -> Icons.Default.CalendarMonth; else -> Icons.Default.FamilyRestroom }, null) },
-                            label = { Text(item, fontSize = 11.sp) }
-                        )
-                    }
+        Scaffold(containerColor = Canvas, bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                listOf("خانه", "درس‌ها", "برنامه", "والدین").forEach { item ->
+                    NavigationBarItem(
+                        selected = page == item || (item == "والدین" && page.startsWith("والدین")),
+                        onClick = {
+                            if (item == "والدین") {
+                                unlocked = false
+                                page = if (hasPin) "والدین-ورود" else "والدین-راه‌اندازی"
+                                pin = ""; confirm = ""; message = ""
+                            } else page = item
+                        },
+                        icon = { Icon(when (item) { "خانه" -> Icons.Default.Home; "درس‌ها" -> Icons.Default.MenuBook; "برنامه" -> Icons.Default.CalendarMonth; else -> Icons.Default.FamilyRestroom }, contentDescription = item) },
+                        label = { Text(item, fontSize = 11.sp) }
+                    )
                 }
             }
-        ) { padding ->
+        }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("دنیای رشد من", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
                         Text("هر روز یک قدم به سوی رشد 🌷", fontSize = 12.sp, color = Forest)
                     }
-                    Text("آوا 🌼", modifier = Modifier.background(Rose, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 9.dp), color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text("آوا 🌼", color = Ink, fontWeight = FontWeight.SemiBold)
                 }
                 when (page) {
-                    "خانه" -> HomePage(onLesson = { selectedLesson = it; page = "تمرین" }, onSchedule = { page = "برنامه" })
-                    "درس‌ها" -> LessonsPage(onSelect = { selectedLesson = it; page = "تمرین" })
-                    "برنامه" -> SchedulePage(tasks, completed) { task, checked -> scope.launch { activity.dataStore.edit { it[booleanPreferencesKey("task_$task")] = checked } } }
-                    "ورود والدین" -> ParentLogin(pin, { pin = it }, { if (pin == "2468") { parentUnlocked = true; page = "والدین" } }, { page = "خانه" })
-                    "والدین" -> ParentPage(onLock = { parentUnlocked = false; page = "خانه" })
-                    "تمرین" -> PracticePage(selectedLesson, answer, { answer = it }, showHint, { showHint = !showHint }, { answer = ""; showHint = false; page = "درس‌ها" })
-                    else -> HomePage(onLesson = { selectedLesson = it; page = "تمرین" }, onSchedule = { page = "برنامه" })
+                    "خانه" -> HomePage(done.size) { lesson = it; answer = ""; hint = false; page = "تمرین" }
+                    "درس‌ها" -> LessonsPage { lesson = it; answer = ""; hint = false; page = "تمرین" }
+                    "برنامه" -> SchedulePage(done, mode) { task, checked ->
+                        scope.launch { context.dataStore.edit { it[booleanPreferencesKey(TASK_PREFIX + task)] = checked } }
+                    }
+                    "تمرین" -> PracticePage(lesson, answer, { answer = it }, hint, { hint = !hint }) {
+                        scope.launch { context.dataStore.edit { it[PRACTICE_COUNT] = (it[PRACTICE_COUNT] ?: 0) + 1 } }
+                        page = "درس‌ها"
+                    }
+                    "والدین-راه‌اندازی", "والدین-تغییررمز" -> PinSetupPage(pin, { pin = it.filter(Char::isDigit).take(6) }, confirm, { confirm = it.filter(Char::isDigit).take(6) }, message, busy) {
+                        scope.launch {
+                            if (pin.length != 6 || pin != confirm) {
+                                message = "رمز باید شش رقم باشد و هر دو ورودی یکسان باشند."
+                            } else {
+                                busy = true
+                                runCatching { PinSecurity.create(pin) }.onSuccess { (salt, hash) ->
+                                    context.dataStore.edit { it[PIN_SALT] = salt; it[PIN_HASH] = hash; it[FAILURES] = 0; it[LOCK_UNTIL] = 0L }
+                                    unlocked = true; page = "والدین"; pin = ""; confirm = ""; message = ""
+                                }.onFailure { message = "ذخیره رمز انجام نشد. دوباره تلاش کنید." }
+                                busy = false
+                            }
+                        }
+                    }
+                    "والدین-ورود" -> PinLoginPage(pin, { pin = it.filter(Char::isDigit).take(6) }, message, locked, busy) {
+                        scope.launch {
+                            busy = true
+                            val now = System.currentTimeMillis()
+                            val current = context.dataStore.data.first()
+                            if (now < (current[LOCK_UNTIL] ?: 0L)) {
+                                message = "ورود موقتاً قفل شده است. کمی بعد تلاش کنید."
+                            } else {
+                                val valid = withContext(Dispatchers.Default) {
+                                    runCatching { PinSecurity.verify(pin, current[PIN_SALT] ?: "", current[PIN_HASH] ?: "") }.getOrDefault(false)
+                                }
+                                if (valid) {
+                                    context.dataStore.edit { it[FAILURES] = 0; it[LOCK_UNTIL] = 0L }
+                                    unlocked = true; page = "والدین"; pin = ""; message = ""
+                                } else {
+                                    context.dataStore.edit {
+                                        val attempts = (it[FAILURES] ?: 0) + 1
+                                        if (attempts >= 5) { it[FAILURES] = 0; it[LOCK_UNTIL] = now + 60_000L }
+                                        else it[FAILURES] = attempts
+                                    }
+                                    message = "رمز نادرست است. پس از پنج تلاش ناموفق، ورود یک دقیقه متوقف می‌شود."
+                                }
+                            }
+                            busy = false
+                        }
+                    }
+                    "والدین" -> if (unlocked) ParentPage(
+                        mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
+                        done.size, prefs[PRACTICE_COUNT] ?: 0,
+                        { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
+                        { unlocked = false; page = "خانه" }
+                    ) else { page = "والدین-ورود" }
                 }
             }
         }
     }
 }
 
+private object PinSecurity {
+    private const val ITERATIONS = 150_000
+    fun create(pin: String): Pair<String, String> {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        return Base64.encodeToString(salt, Base64.NO_WRAP) to Base64.encodeToString(derive(pin, salt), Base64.NO_WRAP)
+    }
+    fun verify(pin: String, saltText: String, hashText: String): Boolean {
+        if (pin.length != 6 || saltText.isBlank() || hashText.isBlank()) return false
+        val salt = Base64.decode(saltText, Base64.NO_WRAP)
+        val expected = Base64.decode(hashText, Base64.NO_WRAP)
+        return MessageDigest.isEqual(expected, derive(pin, salt))
+    }
+    private fun derive(pin: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, ITERATIONS, 256)
+        return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+        finally { spec.clearPassword() }
+    }
+}
+
 @Composable
-private fun HomePage(onLesson: (Lesson) -> Unit, onSchedule: () -> Unit) {
+private fun HomePage(done: Int, onLesson: (Lesson) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(24.dp)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("سلام قهرمان کوچولو! 💜", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("من آوا هستم. امروز با هم چیزهای تازه یاد می‌گیریم.", fontSize = 13.sp)
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onSchedule) { Text("برنامه امروز") }
+                        Text("من آوا هستم؛ با آرامش و کنجکاوی یاد می‌گیریم.", fontSize = 13.sp)
+                        Text("برنامه امروز: " + done + " از " + tasks.size + " فعالیت", color = Forest, fontSize = 13.sp)
                     }
-                    Text("🧸", fontSize = 48.sp)
+                    Text("🧸", fontSize = 46.sp)
                 }
             }
         }
-        item { SectionTitle("شروع یادگیری", "پایه چهارم ابتدایی") }
-        items(lessons.take(4)) { lesson -> LessonCard(lesson, onClick = { onLesson(lesson) }) }
+        item { SectionTitle("درس‌های امروز", "پایه چهارم ابتدایی") }
+        items(lessons.take(4)) { LessonCard(it) { onLesson(it) } }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("یادت نرود 🌸", fontWeight = FontWeight.Bold)
-                    Text("بین درس‌ها کمی استراحت کن، آب بنوش و بازی آزاد داشته باش.", fontSize = 13.sp)
-                }
+                Text("بین درس‌ها استراحت کن، آب بنوش و کمی بازی و تحرک داشته باش. 🌸", Modifier.padding(16.dp), fontSize = 13.sp)
             }
         }
     }
@@ -134,42 +221,42 @@ private fun HomePage(onLesson: (Lesson) -> Unit, onSchedule: () -> Unit) {
 @Composable
 private fun LessonsPage(onSelect: (Lesson) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { SectionTitle("کتابخانه درس‌ها", "محتوای پایه چهارم") }
-        items(lessons) { LessonCard(it, onClick = { onSelect(it) }) }
-        item { Text("محتوای کامل کتاب‌های رسمی و بانک پرسش‌ها هنوز به این نسخه اضافه نشده است.", color = Color.Gray, fontSize = 11.sp) }
+        item { SectionTitle("کتابخانه یادگیری", "فعالیت‌های آفلاین نمونه برای پایه چهارم") }
+        items(lessons) { LessonCard(it) { onSelect(it) } }
+        item { Text("این فعالیت‌ها نمونه‌اند و جایگزین متن کتاب رسمی یا آموزش معلم نیستند.", color = Color.Gray, fontSize = 11.sp) }
     }
 }
 
 @Composable
-private fun LessonCard(lesson: Lesson, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+private fun LessonCard(item: Lesson, onClick: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
         Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(lesson.icon, fontSize = 28.sp)
-            Spacer(Modifier.width(14.dp))
+            Text(item.icon, fontSize = 28.sp); Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(lesson.title, fontWeight = FontWeight.Bold, color = Ink)
-                Text(lesson.subject, fontSize = 12.sp, color = Color.Gray)
+                Text(item.title, fontWeight = FontWeight.Bold, color = Ink)
+                Text(item.description, fontSize = 12.sp, color = Color.Gray)
             }
-            Icon(Icons.Default.ChevronLeft, null, tint = Forest)
+            Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = Forest)
         }
     }
 }
 
 @Composable
-private fun SchedulePage(tasks: List<String>, completed: Set<String>, onToggle: (String, Boolean) -> Unit) {
+private fun SchedulePage(done: Set<String>, mode: String, onToggle: (String, Boolean) -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-        item { SectionTitle("برنامه روزانه من", "قابل تنظیم با ساعت واقعی مدرسه") }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
-                Text("این برنامه پیشنهادی است؛ والدین می‌توانند آن را با برنامه مدرسه و کلاس‌های آنلاین هماهنگ کنند.", Modifier.padding(14.dp), fontSize = 12.sp)
+        item { SectionTitle("برنامه روزانه من", "برنامه منعطف با همراهی والدین") }
+        item { Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("نوع مدرسه: " + mode, fontWeight = FontWeight.Bold)
+                Text("زمان دقیق کلاس‌ها باید توسط والدین با برنامه واقعی مدرسه هماهنگ شود.", fontSize = 12.sp)
             }
-        }
+        } }
         items(tasks) { task ->
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { onToggle(task, task !in completed) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = task in completed, onCheckedChange = { onToggle(task, it) })
+                Row(Modifier.fillMaxWidth().clickable { onToggle(task, task !in done) }.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(task in done, { onToggle(task, it) })
                     Text(task, Modifier.weight(1f), fontSize = 13.sp)
-                    if (task in completed) Icon(Icons.Default.CheckCircle, null, tint = Forest)
+                    if (task in done) Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Forest)
                 }
             }
         }
@@ -177,54 +264,94 @@ private fun SchedulePage(tasks: List<String>, completed: Set<String>, onToggle: 
 }
 
 @Composable
-private fun PracticePage(lesson: Lesson, answer: String, onAnswer: (String) -> Unit, hint: Boolean, onHint: () -> Unit, onDone: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionTitle("تمرین با آوا", lesson.title)
+private fun PracticePage(item: Lesson, answer: String, onAnswer: (String) -> Unit, hint: Boolean, onHint: () -> Unit, onDone: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        SectionTitle("تمرین با آوا", item.title)
         Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(18.dp)) {
                 Text("🌼 آوا می‌پرسد:", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
-                Text(if (lesson.title == "ریاضی") "اگر ۲۴ شکلات را بین ۴ نفر به طور مساوی تقسیم کنیم، سهم هر نفر چند شکلات می‌شود؟" else "یک چیز تازه که امروز درباره «${lesson.title}» یاد گرفتی، با زبان خودت توضیح بده.")
+                Text(item.question, fontSize = 15.sp)
             }
         }
-        OutlinedTextField(value = answer, onValueChange = onAnswer, modifier = Modifier.fillMaxWidth(), label = { Text("پاسخ من") }, minLines = 2)
+        OutlinedTextField(answer, onAnswer, Modifier.fillMaxWidth(), label = { Text("پاسخ من") }, minLines = 3)
         OutlinedButton(onClick = onHint) { Text(if (hint) "پنهان کردن راهنمایی" else "یک راهنمایی می‌خواهم") }
-        if (hint) Text(if (lesson.title == "ریاضی") "راهنمایی: ۴ گروه مساوی بساز و ۲۴ را به ۴ قسمت برابر تقسیم کن." else "راهنمایی: به مثال‌های کتاب و چیزهایی که در زندگی دیده‌ای فکر کن.", color = Forest)
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("پایان تمرین") }
-        Text("این تمرین نمونه است و هنوز از متن کتاب رسمی استخراج نشده است.", color = Color.Gray, fontSize = 11.sp)
+        if (hint) Text("به واژه‌های کلیدی سؤال، مثال‌های کلاس و تجربه‌های روزمره فکر کن. پاسخ را با زبان خودت توضیح بده.", color = Forest, fontSize = 13.sp)
+        Button(onClick = onDone, enabled = answer.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("ثبت پایان تمرین") }
+        Text("در این نسخه پاسخ تشریحی به‌صورت خودکار نمره‌گذاری نمی‌شود.", color = Color.Gray, fontSize = 11.sp)
     }
 }
 
 @Composable
-private fun ParentLogin(pin: String, onPin: (String) -> Unit, onEnter: () -> Unit, onCancel: () -> Unit) {
+private fun PinSetupPage(pin: String, onPin: (String) -> Unit, confirm: String, onConfirm: (String) -> Unit, message: String, busy: Boolean, onSave: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle("ورود والدین", "بخش مدیریت بزرگسالان")
-        Text("رمز آزمایشی این نسخه ۲۴۶۸ است؛ برای حفاظت واقعی مناسب نیست.", fontSize = 12.sp, color = Color.Gray)
-        OutlinedTextField(value = pin, onValueChange = onPin, label = { Text("رمز والدین") }, modifier = Modifier.fillMaxWidth())
-        Button(onClick = onEnter, modifier = Modifier.fillMaxWidth()) { Text("ورود") }
-        TextButton(onClick = onCancel) { Text("بازگشت") }
+        SectionTitle("امنیت پنل والدین", "ساخت رمز اختصاصی شش‌رقمی")
+        Text("رمز پیش‌فرضی وجود ندارد. رمز را در اختیار کودک نگذارید.", fontSize = 13.sp)
+        OutlinedTextField(pin, onPin, label = { Text("رمز شش‌رقمی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(confirm, onConfirm, label = { Text("تکرار رمز") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth(), singleLine = true)
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        Button(onClick = onSave, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "در حال ذخیره..." else "ذخیره رمز") }
     }
 }
 
 @Composable
-private fun ParentPage(onLock: () -> Unit) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { SectionTitle("پنل والدین", "مدیریت و همراهی کودک") }
-        item { ParentInfo("برنامه و زمان‌بندی", "تنظیم برنامه باید با ساعات واقعی مدرسه هماهنگ شود.") }
-        item { ParentInfo("کتاب‌ها و محتوای آموزشی", "واردسازی PDF و OCR در این نسخه پیاده‌سازی نشده است.") }
-        item { ParentInfo("گزارش پیشرفت", "گزارش تحلیلی چندجلسه‌ای در نسخه توسعه‌یافته اضافه می‌شود.") }
-        item { ParentInfo("حریم خصوصی", "اطلاعات این نمونه روی دستگاه ذخیره می‌شود و مجوز اینترنت درخواست نمی‌کند.") }
-        item { Button(onClick = onLock, modifier = Modifier.fillMaxWidth()) { Text("قفل پنل و بازگشت") } }
+private fun PinLoginPage(pin: String, onPin: (String) -> Unit, message: String, locked: Boolean, busy: Boolean, onEnter: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("ورود والدین", "این بخش برای بزرگسالان است")
+        OutlinedTextField(pin, onPin, label = { Text("رمز والدین") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth(), singleLine = true)
+        if (locked) Text("ورود موقتاً متوقف شده است. کمی بعد دوباره تلاش کنید.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+        Button(onClick = onEnter, enabled = !busy && !locked && pin.length == 6, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "در حال بررسی..." else "ورود به پنل") }
+        Text("پس از پنج تلاش ناموفق، ورود برای یک دقیقه متوقف می‌شود.", color = Color.Gray, fontSize = 11.sp)
     }
 }
 
 @Composable
-private fun ParentInfo(title: String, detail: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(15.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(5.dp))
-            Text(detail, fontSize = 12.sp, color = Color.Gray)
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, onChangePin: () -> Unit, onLock: () -> Unit) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+        item { SectionTitle("پنل والدین", "مدیریت همراهی آموزشی کودک") }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("نوع آموزش", fontWeight = FontWeight.Bold)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("حضوری", "آنلاین").forEachIndexed { index, value ->
+                            SegmentedButton(selected = mode == value, onClick = { onMode(value) }, shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(value) }
+                        }
+                    }
+                    Text("این انتخاب ثبت می‌شود؛ اتصال خودکار به سامانه مدرسه در این نسخه وجود ندارد.", color = Color.Gray, fontSize = 11.sp)
+                }
+            }
+        }
+        item { MetricCard("فعالیت‌های تکمیل‌شده امروز", completed.toString()) }
+        item { MetricCard("تمرین‌های ثبت‌شده", practiceCount.toString()) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("حریم خصوصی", fontWeight = FontWeight.Bold)
+                    Text("اطلاعات برنامه روی دستگاه ذخیره می‌شود. برنامه مجوز اینترنت درخواست نمی‌کند.", fontSize = 12.sp, color = Color.Gray)
+                    OutlinedButton(onClick = onChangePin, modifier = Modifier.fillMaxWidth()) { Text("تغییر رمز والدین") }
+                    Button(onClick = onLock, modifier = Modifier.fillMaxWidth()) { Text("قفل پنل والدین") }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(15.dp)) {
+                    Text("محدودیت‌های نسخه", fontWeight = FontWeight.Bold)
+                    Text("واردسازی PDF/OCR، محتوای تأییدشده کتاب‌های رسمی، گزارش هفتگی و ارزیابی هوشمند چندجلسه‌ای هنوز اضافه نشده‌اند.", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(title: String, value: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = Lilac), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(15.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 13.sp)
+            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Forest)
         }
     }
 }
