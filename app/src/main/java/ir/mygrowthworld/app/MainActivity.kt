@@ -103,7 +103,7 @@ private fun GrowthApp(context: Context) {
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && page == "والدین") {
+            if (event == Lifecycle.Event.ON_STOP && page.startsWith("والدین")) {
                 unlocked = false
                 page = "خانه"
                 pin = ""
