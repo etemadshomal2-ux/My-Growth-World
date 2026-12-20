@@ -124,6 +124,11 @@ private fun GrowthApp(context: Context) {
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
     val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
     val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX + today + "_") && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX + today + "_") }.toSet()
+    val weeklyActivity = (0..6).map { offset ->
+        val date = java.time.LocalDate.now().minusDays(offset.toLong()).toString()
+        val count = prefs.asMap().count { it.key.name.startsWith(TASK_PREFIX + date + "_") && it.value == true }
+        date to count
+    }
     val mode = prefs[SCHOOL_MODE] ?: "حضوری"
     val books = prefs.asMap().mapNotNull { (key, value) ->
         if (key.name.startsWith(BOOK_PREFIX) && value is String) key.name.removePrefix(BOOK_PREFIX) to value else null
@@ -252,7 +257,7 @@ private fun GrowthApp(context: Context) {
                     }
                     "والدین" -> if (unlocked) ParentPage(
                         mode, { selected -> scope.launch { context.dataStore.edit { it[SCHOOL_MODE] = selected } } },
-                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0,
+                        done.size, prefs[PRACTICE_COUNT] ?: 0, prefs[CORRECT_COUNT] ?: 0, weeklyActivity,
                         { page = "والدین-تغییررمز"; pin = ""; confirm = ""; message = "" },
                         { unlocked = false; page = "خانه" }
                     ) else { page = "والدین-ورود" }
@@ -643,7 +648,7 @@ private fun PinLoginPage(pin: String, onPin: (String) -> Unit, message: String, 
 }
 
 @Composable
-private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, onChangePin: () -> Unit, onLock: () -> Unit) {
+private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, practiceCount: Int, correctCount: Int, weeklyActivity: List<Pair<String, Int>>, onChangePin: () -> Unit, onLock: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(11.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
         item { SectionTitle("پنل والدین", "مدیریت همراهی آموزشی کودک") }
         item {
@@ -664,6 +669,20 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
         item { MetricCard("پاسخ‌های درست", correctCount.toString()) }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("گزارش فعالیت هفت روز اخیر", fontWeight = FontWeight.Bold)
+                    weeklyActivity.forEachIndexed { index, item ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(if (index == 0) "امروز" else item.first, fontSize = 12.sp)
+                            Text(item.second.toString() + " فعالیت", fontSize = 12.sp, color = Forest)
+                        }
+                    }
+                    Text("این گزارش فقط فعالیت‌هایی را می‌شمارد که در برنامه روزانه علامت زده شده‌اند؛ ارزیابی کیفی یادگیری نیست.", fontSize = 10.sp, color = Color.Gray)
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("حریم خصوصی", fontWeight = FontWeight.Bold)
                     Text("اطلاعات برنامه روی دستگاه ذخیره می‌شود. برنامه مجوز اینترنت درخواست نمی‌کند.", fontSize = 12.sp, color = Color.Gray)
@@ -676,7 +695,7 @@ private fun ParentPage(mode: String, onMode: (String) -> Unit, completed: Int, p
             Card(colors = CardDefaults.cardColors(containerColor = Rose), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(15.dp)) {
                     Text("محدودیت‌های نسخه", fontWeight = FontWeight.Bold)
-                    Text("OCR فارسی، استخراج خودکار متن کتاب، بانک محتوای تأییدشده، گزارش هفتگی و ارزیابی تطبیقی چندجلسه‌ای هنوز اضافه نشده‌اند.", fontSize = 12.sp)
+                    Text("OCR فارسی برای استخراج متن صفحه‌های PDF و پیشنهاد تمرین جای‌خالی فعال است؛ خروجی OCR و تمرین‌های پیشنهادی باید توسط والد بازبینی شوند. بانک محتوای تأییدشده، تحلیل مفهومی دقیق، تشخیص خودکار درس/فصل و ارزیابی تطبیقی چندجلسه‌ای هنوز تکمیل نشده‌اند.", fontSize = 12.sp)
                 }
             }
         }
