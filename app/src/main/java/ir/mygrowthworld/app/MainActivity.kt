@@ -26,6 +26,7 @@ import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import java.security.MessageDigest
@@ -79,9 +80,15 @@ private fun GrowthApp(context: Context) {
     var confirm by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var lockTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(prefs[LOCK_UNTIL]) {
+        val remaining = (prefs[LOCK_UNTIL] ?: 0L) - System.currentTimeMillis()
+        if (remaining > 0) delay(remaining)
+        lockTick++
+    }
     val hasPin = !prefs[PIN_HASH].isNullOrBlank() && !prefs[PIN_SALT].isNullOrBlank()
     val lockUntil = prefs[LOCK_UNTIL] ?: 0L
-    val locked = System.currentTimeMillis() < lockUntil
+    val locked = lockTick >= 0 && System.currentTimeMillis() < lockUntil
     val done = prefs.asMap().filter { it.key.name.startsWith(TASK_PREFIX) && it.value == true }.keys.map { it.name.removePrefix(TASK_PREFIX) }.toSet()
     val mode = prefs[SCHOOL_MODE] ?: "حضوری"
 
@@ -128,7 +135,7 @@ private fun GrowthApp(context: Context) {
                                 message = "رمز باید شش رقم باشد و هر دو ورودی یکسان باشند."
                             } else {
                                 busy = true
-                                runCatching { PinSecurity.create(pin) }.onSuccess { (salt, hash) ->
+                                runCatching { withContext(Dispatchers.Default) { PinSecurity.create(pin) } }.onSuccess { (salt, hash) ->
                                     context.dataStore.edit { it[PIN_SALT] = salt; it[PIN_HASH] = hash; it[FAILURES] = 0; it[LOCK_UNTIL] = 0L }
                                     unlocked = true; page = "والدین"; pin = ""; confirm = ""; message = ""
                                 }.onFailure { message = "ذخیره رمز انجام نشد. دوباره تلاش کنید." }
@@ -174,7 +181,7 @@ private fun GrowthApp(context: Context) {
     }
 }
 
-private object PinSecurity {
+internal object PinSecurity {
     private const val ITERATIONS = 150_000
     fun create(pin: String): Pair<String, String> {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
