@@ -415,4 +415,72 @@ class BasicAppTest {
         assertEquals(initial, applyQuestionOutcomes(initial, "", listOf(QuestionOutcome("سؤال", false)), 200L))
         assertEquals(initial, applyQuestionOutcomes(initial, "ریاضی", listOf(QuestionOutcome("جدید", false)), -1L))
     }
+    @Test
+    fun backupSettingsRoundTripPersianStringsNumbersAndStringSets() {
+        val settings = listOf(
+            BackupSetting("lesson", "s", listOf("علوم تجربی")),
+            BackupSetting("parent_pin_failures", "i", listOf("2")),
+            BackupSetting("parent_pin_lock_until", "l", listOf("123456789")),
+            BackupSetting("school_online", "b", listOf("true")),
+            BackupSetting("ocr_scale", "f", listOf("1.25")),
+            BackupSetting("progress_ratio", "d", listOf("0.75")),
+            BackupSetting("custom_tags", "ss", listOf("الف", "ب"))
+        )
+        assertEquals(settings.sortedBy { it.name }, decodeBackupSettings(encodeBackupSettings(settings)))
+    }
+
+    @Test
+    fun backupSettingsRejectDuplicateNamesAndInvalidValues() {
+        assertTrue(runCatching {
+            encodeBackupSettings(
+                listOf(
+                    BackupSetting("same", "s", listOf("اول")),
+                    BackupSetting("same", "s", listOf("دوم"))
+                )
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            encodeBackupSettings(listOf(BackupSetting("invalid", "i", listOf("عدد نیست"))))
+        }.isSuccess)
+        assertTrue(runCatching {
+            decodeBackupSettings(byteArrayOf(0, 0, 0, 1, 0, 0, 0, 3, 97, 98, 99))
+        }.isFailure)
+    }
+
+    @Test
+    fun backupPasswordRequiresMinimumLengthLettersAndNumbers() {
+        assertTrue(validateBackupPassword("growthworld2026".toCharArray()))
+        assertFalse(validateBackupPassword("short1".toCharArray()))
+        assertFalse(validateBackupPassword("longpasswordonly".toCharArray()))
+        assertFalse(validateBackupPassword("123456789012".toCharArray()))
+    }
+
+    @Test
+    fun parentReportSummarizesOutstandingMistakesByLessonAndFrequency() {
+        val mistakes = listOf(
+            MistakeRecord("ریاضی", "سؤال اول", 3, 100L),
+            MistakeRecord("فارسی", "سؤال دوم", 1, 300L),
+            MistakeRecord("ریاضی", "سؤال سوم", 2, 200L),
+            MistakeRecord("علوم تجربی", "سؤال چهارم", 5, 400L)
+        )
+        assertEquals(
+            listOf(
+                MistakeLessonSummary("علوم تجربی", 1, 5),
+                MistakeLessonSummary("ریاضی", 2, 5),
+                MistakeLessonSummary("فارسی", 1, 1)
+            ),
+            summarizeMistakesByLesson(mistakes)
+        )
+        assertEquals(
+            listOf("سؤال چهارم", "سؤال اول"),
+            mostFrequentMistakes(mistakes, 2).map { it.questionPrompt }
+        )
+        assertTrue(mostFrequentMistakes(mistakes, 0).isEmpty())
+    }
+
+    @Test
+    fun parentReportRejectsNegativeMistakeLimit() {
+        assertTrue(runCatching { mostFrequentMistakes(emptyList(), -1) }.isFailure)
+    }
+
 }
