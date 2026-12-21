@@ -2,6 +2,8 @@ name: Android validation and APK
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 concurrency:
   group: android-build-${{ github.ref }}
