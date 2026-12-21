@@ -102,6 +102,7 @@ internal fun buildAdaptiveWeeklySuggestions(
 ): List<AdaptiveWeeklySuggestion> {
     require(maxSuggestions in 0..7)
     if (maxSuggestions == 0) return emptyList()
+    if (existingPlan.size >= 50) return emptyList()
     val insights = buildAdaptiveLessonInsights(lessonStats, mistakes)
         .filter { it.priority > 0 && it.sessionMinutes in 10..30 }
         .sortedWith(compareByDescending<AdaptiveLessonInsight> { it.priority }.thenBy { it.lessonTitle })
