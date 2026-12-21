@@ -5,15 +5,15 @@ plugins {
 }
 
 val releaseStoreFilePath = providers.environmentVariable("ANDROID_SIGNING_STORE_FILE").orNull
+val releaseStoreFile = releaseStoreFilePath?.let { java.io.File(it) }
 val releaseStorePassword = providers.environmentVariable("ANDROID_SIGNING_STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("ANDROID_SIGNING_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASSWORD").orNull
 val releaseSigningReady =
-    !releaseStoreFilePath.isNullOrBlank() &&
+    releaseStoreFile?.isFile == true &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
-    !releaseKeyPassword.isNullOrBlank() &&
-    java.io.File(releaseStoreFilePath).isFile
+    !releaseKeyPassword.isNullOrBlank()
 
 val releasePackagingRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.contains("assembleRelease", ignoreCase = true) ||
@@ -40,7 +40,7 @@ android {
     signingConfigs {
         create("release") {
             if (releaseSigningReady) {
-                storeFile = file(releaseStoreFilePath!!)
+                storeFile = releaseStoreFile!!
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
