@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,7 +7,7 @@ plugins {
 }
 
 val releaseStoreFilePath = providers.environmentVariable("ANDROID_SIGNING_STORE_FILE").orNull
-val releaseStoreFile = releaseStoreFilePath?.let { java.io.File(it) }
+val releaseStoreFile = releaseStoreFilePath?.let { File(it) }
 val releaseStorePassword = providers.environmentVariable("ANDROID_SIGNING_STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("ANDROID_SIGNING_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("ANDROID_SIGNING_KEY_PASSWORD").orNull
