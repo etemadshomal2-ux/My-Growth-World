@@ -122,6 +122,20 @@ class AdaptiveWeeklyPlanTest {
     }
 
     @Test
+    fun fullWeeklyPlanDoesNotShowUnaddableSuggestions() {
+        val fullPlan = (0 until 50).map { index ->
+            WeeklyPlanItem(index % 7, "%02d:00".format(index % 24), "رویداد $index")
+        }
+        val suggestions = buildAdaptiveWeeklySuggestions(
+            listOf(Triple("ریاضی", 10, 2)),
+            emptyList(),
+            fullPlan,
+            "حضوری"
+        )
+        assertTrue(suggestions.isEmpty())
+    }
+
+    @Test
     fun incorrectStoredCountsAreClampedSafely() {
         val insight = buildAdaptiveLessonInsights(
             listOf(Triple("نگارش فارسی", 3, 99)),
