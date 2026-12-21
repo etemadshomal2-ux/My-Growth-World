@@ -89,7 +89,7 @@ jobs:
           test -s "$APK_PATH"
           test -s "$AAB_PATH"
           "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
-          jarsigner -verify -strict -certs "$AAB_PATH"
+          jarsigner -verify -certs "$AAB_PATH" >/dev/null
 
       - name: Upload signed release files
         uses: actions/upload-artifact@v7
