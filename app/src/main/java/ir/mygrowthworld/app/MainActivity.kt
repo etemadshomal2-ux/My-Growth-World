@@ -1165,6 +1165,14 @@ private fun GrowthApp(context: Context) {
                                     context.dataStore.edit { it[WEEKLY_REMINDERS_ENABLED] = true }
                                 }
                             }
+                        },
+                        weeklyPlan,
+                        { updatedPlan ->
+                            scope.launch {
+                                context.dataStore.edit {
+                                    it[WEEKLY_PLAN] = serializeWeeklyPlan(updatedPlan)
+                                }
+                            }
                         }
                     ) else { page = "والدین-ورود" }
                 }
@@ -2482,7 +2490,9 @@ private fun ParentPage(
     onLock: () -> Unit,
     weeklyRemindersEnabled: Boolean,
     weeklyReminderStatus: String,
-    onWeeklyRemindersChange: (Boolean) -> Unit
+    onWeeklyRemindersChange: (Boolean) -> Unit,
+    weeklyPlan: List<WeeklyPlanItem>,
+    onSaveWeeklyPlan: (List<WeeklyPlanItem>) -> Unit
 ) {
     var tab by remember { mutableStateOf("نمای کلی") }
     val accuracy = calculateAccuracyPercent(correctCount, practiceCount) / 100f
@@ -2505,7 +2515,7 @@ private fun ParentPage(
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("نمای کلی", "گزارش", "تنظیمات").forEach { label ->
+                listOf("نمای کلی", "گزارش", "آوا", "تنظیمات").forEach { label ->
                     val active = tab == label
                     Card(Modifier.weight(1f).clickable { tab = label }, colors = CardDefaults.cardColors(containerColor = if (active) Forest else Color.White), shape = RoundedCornerShape(12.dp)) {
                         Text(label, Modifier.fillMaxWidth().padding(vertical = 11.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (active) Color.White else Ink)
@@ -2629,6 +2639,16 @@ private fun ParentPage(
                         Text("ثبت زمان از نسخه ۱.۱۸ به بعد و فقط هنگام حضور برنامه در صفحه تمرین یا مطالعه PDF انجام می‌شود. داده‌های قبلی به گذشته نسبت داده نمی‌شوند. درصد پاسخ درست نیز به‌دلیل محدود بودن بانک تألیفی، معیار رسمی تسلط نیست.", fontSize = 11.sp, color = Ink)
                     }
                 }
+            }
+        } else if (tab == "آوا") {
+            item {
+                AdaptiveWeeklyPlanSection(
+                    lessonStats = lessonStats,
+                    mistakeRecords = mistakeRecords,
+                    weeklyPlan = weeklyPlan,
+                    schoolMode = mode,
+                    onSaveWeeklyPlan = onSaveWeeklyPlan
+                )
             }
         } else {
             item {
