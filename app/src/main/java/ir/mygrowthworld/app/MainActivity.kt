@@ -1366,6 +1366,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     var ocrBusy by remember(file.absolutePath) { mutableStateOf(false) }
     var ocrText by remember(file.absolutePath) { mutableStateOf("") }
     var ocrMessage by remember(file.absolutePath) { mutableStateOf("") }
+    var detectedSections by remember(file.absolutePath) { mutableStateOf(emptyList<BookSection>()) }
     var ocrEditing by remember(file.absolutePath) { mutableStateOf(false) }
     var ocrSaving by remember(file.absolutePath) { mutableStateOf(false) }
     var pageRestored by remember(file.absolutePath) { mutableStateOf(false) }
@@ -1724,6 +1725,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                                 }
                             }.onSuccess { results ->
                                 ocrText = results.firstOrNull { it.pageNumber == first }?.text.orEmpty()
+                                detectedSections = detectBookSections(results)
                                 ocrMessage = "استخراج صفحات " + first + " تا " + last + " تمام شد. متن هر صفحه به‌صورت محلی ذخیره شد."
                             }.onFailure {
                                 ocrMessage = it.message ?: "استخراج متن انجام نشد."
@@ -1737,6 +1739,37 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                     Text(if (ocrBusy) "در حال استخراج متن..." else "استخراج متن این صفحه و چهار صفحه بعد")
                 }
                 if (ocrMessage.isNotBlank()) Text(ocrMessage, fontSize = 11.sp, color = Forest)
+                if (detectedSections.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("عنوان‌های احتمالی شناسایی‌شده", fontWeight = FontWeight.Bold, color = Ink, fontSize = 12.sp)
+                            detectedSections.forEach { suggestion ->
+                                Text("صفحه ${suggestion.startPage}: ${suggestion.title}", fontSize = 11.sp)
+                            }
+                            Text("تشخیص بر اساس عبارت‌های صریح «فصل/درس/بخش» است؛ قبل از ثبت، عنوان‌ها را با فهرست PDF تطبیق بده.", fontSize = 10.sp, color = Color.Gray)
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        runCatching {
+                                            context.dataStore.edit { preferences ->
+                                                val current = parseBookSections(preferences[sectionKey] ?: "")
+                                                val merged = detectedSections.fold(current) { acc, item -> upsertBookSection(acc, item) }
+                                                preferences[sectionKey] = serializeBookSections(merged)
+                                            }
+                                        }.onSuccess {
+                                            sectionMessage = "عنوان‌های شناسایی‌شده به فهرست اضافه شدند؛ بازه صفحه‌ها را بازبینی کن."
+                                            detectedSections = emptyList()
+                                        }.onFailure {
+                                            sectionMessage = "ثبت عنوان‌های شناسایی‌شده انجام نشد."
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("افزودن عنوان‌ها به فهرست کتاب") }
+                        }
+                    }
+                }
+                if (sectionMessage.isNotBlank()) Text(sectionMessage, fontSize = 10.sp, color = Forest)
             }
         }
         if (ocrText.isNotBlank()) {
