@@ -33,8 +33,8 @@ android {
         applicationId = "ir.mygrowthworld.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.22.0"
+        versionCode = 26
+        versionName = "1.22.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
     }
