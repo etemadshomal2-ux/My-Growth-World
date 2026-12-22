@@ -996,6 +996,7 @@ private fun GrowthApp(context: Context) {
                             file = File(context.filesDir, "books/" + book.first),
                             title = book.second,
                             speech = speech,
+                            canApproveQuestions = unlocked,
                             onBack = { selectedBook = null; page = "کتابخانه" }
                         )
                     } ?: run { page = "کتابخانه" }
@@ -1357,7 +1358,7 @@ private fun BookLibraryPage(
 }
 
 @Composable
-private fun PdfReaderPage(context: Context, file: File, title: String, speech: PersianSpeechController, onBack: () -> Unit) {
+private fun PdfReaderPage(context: Context, file: File, title: String, speech: PersianSpeechController, canApproveQuestions: Boolean, onBack: () -> Unit) {
     var pageIndex by remember(file.absolutePath) { mutableIntStateOf(0) }
     var pageCount by remember(file.absolutePath) { mutableIntStateOf(0) }
     var bitmap by remember(file.absolutePath) { mutableStateOf<Bitmap?>(null) }
@@ -1374,7 +1375,11 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     val bookmarkKey = remember(file.absolutePath) { stringPreferencesKey("bookmark_entries_" + file.nameWithoutExtension) }
     val sectionKey = remember(file.absolutePath) { stringPreferencesKey("sections_for_book_" + file.nameWithoutExtension) }
     val sectionMetadataKey = remember(file.absolutePath) { stringPreferencesKey("section_metadata_for_book_" + file.nameWithoutExtension) }
+    val approvedQuestionsKey = remember(file.absolutePath) { stringPreferencesKey("approved_questions_for_book_" + file.nameWithoutExtension) }
     val bookmarkPreferences by context.dataStore.data.collectAsState(initial = emptyPreferences())
+    val approvedQuestions = remember(bookmarkPreferences[approvedQuestionsKey]) {
+        parseApprovedBookQuestions(bookmarkPreferences[approvedQuestionsKey] ?: "")
+    }
     val bookmarks = remember(bookmarkPreferences[bookmarkKey]) { parseBookBookmarks(bookmarkPreferences[bookmarkKey] ?: "") }
     val sections = remember(bookmarkPreferences[sectionKey]) { parseBookSections(bookmarkPreferences[sectionKey] ?: "") }
     val sectionMetadata = remember(bookmarkPreferences[sectionMetadataKey]) { parseBookSectionMetadata(bookmarkPreferences[sectionMetadataKey] ?: "") }
@@ -1847,10 +1852,62 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                         Text("از این صفحه جمله کافی برای ساخت تمرین جای‌خالی پیدا نشد. متن را می‌توان دستی بررسی کرد.", fontSize = 11.sp, color = Color.Gray)
                     } else {
                         drafts.forEachIndexed { index, draft ->
-                            Text((index + 1).toString() + ". " + draft.prompt, fontSize = 12.sp)
-                            Text("پاسخ پیشنهادی: " + draft.answer + " — منبع: صفحه " + draft.sourcePage, fontSize = 11.sp, color = Forest)
+                            val alreadyApproved = approvedQuestions.any {
+                                normalizeApprovedQuestionPrompt(it.prompt) == normalizeApprovedQuestionPrompt(draft.prompt)
+                            }
+                            Card(colors = CardDefaults.cardColors(containerColor = Canvas), shape = RoundedCornerShape(12.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text((index + 1).toString() + ". " + draft.prompt, fontSize = 12.sp)
+                                    Text("پاسخ پیشنهادی: " + draft.answer + " — منبع: صفحه " + draft.sourcePage, fontSize = 11.sp, color = Forest)
+                                    if (canApproveQuestions) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = {
+                                                    scope.launch {
+                                                        runCatching {
+                                                            context.dataStore.edit { preferences ->
+                                                                val current = parseApprovedBookQuestions(preferences[approvedQuestionsKey] ?: "")
+                                                                preferences[approvedQuestionsKey] = serializeApprovedBookQuestions(
+                                                                    upsertApprovedBookQuestion(
+                                                                        current,
+                                                                        ApprovedBookQuestion(draft.sourcePage, draft.sourceSentence, draft.prompt, draft.answer)
+                                                                    )
+                                                                )
+                                                            }
+                                                        }.onSuccess {
+                                                            ocrMessage = "تمرین تأییدشده در بانک همین کتاب ذخیره شد."
+                                                        }.onFailure {
+                                                            ocrMessage = "ذخیره تمرین تأییدشده انجام نشد."
+                                                        }
+                                                    }
+                                                },
+                                                enabled = !alreadyApproved,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text(if (alreadyApproved) "تأیید شده" else "تأیید و ذخیره") }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        context.dataStore.edit { preferences ->
+                                                            val current = parseApprovedBookQuestions(preferences[approvedQuestionsKey] ?: "")
+                                                            preferences[approvedQuestionsKey] = serializeApprovedBookQuestions(
+                                                                removeApprovedBookQuestion(current, draft.prompt)
+                                                            )
+                                                        }
+                                                        ocrMessage = "تمرین از بانک تأییدشده حذف شد."
+                                                    }
+                                                },
+                                                enabled = alreadyApproved,
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("لغو تأیید") }
+                                        }
+                                    } else {
+                                        Text("برای تأیید و ذخیره، والد باید وارد بخش والدین شود.", fontSize = 10.sp, color = Color.Gray)
+                                    }
+                                }
+                            }
                         }
                     }
+                    Text("بانک تأییدشده این کتاب: " + approvedQuestions.size + " تمرین", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Forest)
                     Text("این تمرین‌ها قاعده‌محور ساخته شده‌اند و قبل از استفاده آموزشی باید توسط والد بررسی شوند؛ OCR ممکن است اشتباه داشته باشد.", fontSize = 10.sp, color = Color.Gray)
                 }
             }
