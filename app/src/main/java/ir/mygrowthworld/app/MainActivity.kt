@@ -1056,7 +1056,7 @@ private fun GrowthApp(context: Context) {
                             }
                         }
                     )
-                    "تمرین" -> PracticePage(lesson, speech, reviewMode, practiceSupportMode) { correct, total, outcomes ->
+                    "تمرین" -> PracticePage(lesson, speech, reviewMode, practiceSupportMode, validMistakeRecords.filter { it.lessonTitle == lesson.title }) { correct, total, outcomes ->
                         scope.launch {
                             context.dataStore.edit { preferences ->
                                 preferences[PRACTICE_COUNT] = (preferences[PRACTICE_COUNT] ?: 0) + total
@@ -2262,8 +2262,8 @@ private fun SchedulePage(
 }
 
 @Composable
-private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeReview:Boolean,practiceMode:String,onFinish:(Int,Int,List<QuestionOutcome>)->Unit) {
- val questions=lesson.questions
+private fun PracticePage(lesson:Lesson,speech:PersianSpeechController,isMistakeReview:Boolean,practiceMode:String,priorMistakes:List<MistakeRecord>,onFinish:(Int,Int,List<QuestionOutcome>)->Unit) {
+ val questions=prioritizePracticeQuestions(lesson.questions, priorMistakes)
  var questionIndex by remember(lesson.title,questions) { mutableIntStateOf(0) }
  var selected by remember(lesson.title,questions) { mutableIntStateOf(-1) }
  var answerChecked by remember(lesson.title,questions) { mutableStateOf(false) }
