@@ -1380,6 +1380,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
     val approvedQuestions = remember(bookmarkPreferences[approvedQuestionsKey]) {
         parseApprovedBookQuestions(bookmarkPreferences[approvedQuestionsKey] ?: "")
     }
+    var bookPracticeVisible by remember(file.absolutePath) { mutableStateOf(false) }
     val bookmarks = remember(bookmarkPreferences[bookmarkKey]) { parseBookBookmarks(bookmarkPreferences[bookmarkKey] ?: "") }
     val sections = remember(bookmarkPreferences[sectionKey]) { parseBookSections(bookmarkPreferences[sectionKey] ?: "") }
     val sectionMetadata = remember(bookmarkPreferences[sectionMetadataKey]) { parseBookSectionMetadata(bookmarkPreferences[sectionMetadataKey] ?: "") }
@@ -1909,6 +1910,18 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                     }
                     Text("بانک تأییدشده این کتاب: " + approvedQuestions.size + " تمرین", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Forest)
                     Text("این تمرین‌ها قاعده‌محور ساخته شده‌اند و قبل از استفاده آموزشی باید توسط والد بررسی شوند؛ OCR ممکن است اشتباه داشته باشد.", fontSize = 10.sp, color = Color.Gray)
+                    Button(
+                        onClick = { bookPracticeVisible = !bookPracticeVisible },
+                        enabled = approvedQuestions.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (bookPracticeVisible) "بستن تمرین کتاب" else "شروع تمرین کودک از سؤال‌های تأییدشده") }
+                    if (bookPracticeVisible && approvedQuestions.isNotEmpty()) {
+                        ApprovedBookPracticePanel(
+                            questions = approvedQuestions,
+                            speech = speech,
+                            bookTitle = title
+                        )
+                    }
                 }
             }
         }
