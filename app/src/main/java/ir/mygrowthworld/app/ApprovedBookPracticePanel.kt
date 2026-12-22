@@ -30,7 +30,8 @@ import androidx.compose.ui.unit.sp
 internal fun ApprovedBookPracticePanel(
     questions: List<ApprovedBookQuestion>,
     speech: PersianSpeechController,
-    bookTitle: String
+    bookTitle: String,
+    onSessionCompleted: (BookPracticeSessionResult) -> Unit
 ) {
     val safeQuestions = remember(questions) { questions.take(MAX_APPROVED_BOOK_QUESTIONS) }
     if (safeQuestions.isEmpty()) return
@@ -103,6 +104,9 @@ internal fun ApprovedBookPracticePanel(
                     Button(
                         onClick = {
                             if (questionIndex == safeQuestions.lastIndex) {
+                                val completedAnswers = submittedAnswers.toList()
+                                val session = evaluateBookPracticeSession(safeQuestions, completedAnswers)
+                                onSessionCompleted(session)
                                 finished = true
                             } else {
                                 questionIndex += 1
