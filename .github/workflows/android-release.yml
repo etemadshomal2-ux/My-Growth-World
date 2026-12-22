@@ -44,13 +44,11 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/fas.traineddata -o app/src/main/assets/tessdata/fas.traineddata
           test "$(stat -c%s app/src/main/assets/tessdata/fas.traineddata)" -gt 300000
 
-      - name: Validate release tag and import signing key
+      - name: Validate release version and restore or create signing key
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_BACKUP_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_BACKUP_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
@@ -60,23 +58,51 @@ jobs:
             printf 'Tag version %s does not match app version %s.\n' "$TAG_VERSION" "$VERSION_NAME" >&2
             exit 1
           fi
-          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 repository secret}"
-          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD repository secret}"
-          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS repository secret}"
-          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD repository secret}"
+          : "${ANDROID_KEYSTORE_BACKUP_PASSWORD:?Missing ANDROID_KEYSTORE_BACKUP_PASSWORD repository secret}"
+          if [[ "${#ANDROID_KEYSTORE_BACKUP_PASSWORD}" -lt 24 ]]; then
+            printf 'ANDROID_KEYSTORE_BACKUP_PASSWORD must contain at least 24 characters.\n' >&2
+            exit 1
+          fi
+
           KEYSTORE_PATH="$RUNNER_TEMP/my-growth-world-release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          chmod 600 "$KEYSTORE_PATH"
+          BACKUP_PATH="$RUNNER_TEMP/my-growth-world-signing-keystore.jks.gpg"
+          KEYSTORE_ASSET="my-growth-world-signing-keystore.jks.gpg"
+          FOUND_BACKUP="false"
+
+          mapfile -t RELEASE_TAGS < <(gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName')
+          for RELEASE_TAG in "${RELEASE_TAGS[@]}"; do
+            [[ "$RELEASE_TAG" == "$GITHUB_REF_NAME" ]] && continue
+            if gh release view "$RELEASE_TAG" --json assets --jq "[.assets[].name] | index(\"$KEYSTORE_ASSET\") != null" | grep -qx true; then
+              gh release download "$RELEASE_TAG" --pattern "$KEYSTORE_ASSET" --dir "$RUNNER_TEMP"
+              printf '%s' "$ANDROID_KEYSTORE_BACKUP_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt "$BACKUP_PATH" > "$KEYSTORE_PATH"
+              FOUND_BACKUP="true"
+              break
+            fi
+          done
+
+          if [[ "$FOUND_BACKUP" == "false" ]]; then
+            keytool -genkeypair -noprompt -storetype JKS \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$ANDROID_KEYSTORE_BACKUP_PASSWORD" \
+              -keypass "$ANDROID_KEYSTORE_BACKUP_PASSWORD" \
+              -alias my-growth-world \
+              -keyalg RSA -keysize 3072 -validity 10000 \
+              -dname "CN=My Growth World, OU=Android, O=My Growth World, C=DE"
+            printf '%s' "$ANDROID_KEYSTORE_BACKUP_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$BACKUP_PATH" "$KEYSTORE_PATH"
+          fi
+
+          chmod 600 "$KEYSTORE_PATH" "$BACKUP_PATH"
           test -s "$KEYSTORE_PATH"
-          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_BACKUP_PASSWORD" -alias my-growth-world >/dev/null
           printf 'ANDROID_SIGNING_STORE_FILE=%s\n' "$KEYSTORE_PATH" >> "$GITHUB_ENV"
           printf 'MY_GROWTH_WORLD_VERSION_NAME=%s\n' "$VERSION_NAME" >> "$GITHUB_ENV"
+          printf 'MY_GROWTH_WORLD_KEYSTORE_BACKUP=%s\n' "$BACKUP_PATH" >> "$GITHUB_ENV"
 
       - name: Run tests and build signed APK and AAB
         env:
-          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_BACKUP_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: my-growth-world
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_BACKUP_PASSWORD }}
         run: gradle --no-daemon clean testDebugUnitTest assembleRelease bundleRelease lintRelease
 
       - name: Verify APK and App Bundle signatures
@@ -101,13 +127,15 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release and encrypted signing-key backup
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           gh release create "$GITHUB_REF_NAME" \
             app/build/outputs/apk/release/app-release.apk \
             app/build/outputs/bundle/release/app-release.aab \
+            "$MY_GROWTH_WORLD_KEYSTORE_BACKUP" \
             --verify-tag \
             --title "My Growth World ${MY_GROWTH_WORLD_VERSION_NAME}" \
-            --notes "Signed Android release ${MY_GROWTH_WORLD_VERSION_NAME}. APK and Android App Bundle passed signature verification; unit tests and Android lint completed."
+            --notes "Signed Android release ${MY_GROWTH_WORLD_VERSION_NAME}. APK and Android App Bundle passed signature verification; unit tests and Android lint completed. The signing-key backup is encrypted."
