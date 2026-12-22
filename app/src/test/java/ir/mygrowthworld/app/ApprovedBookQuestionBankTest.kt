@@ -21,7 +21,7 @@ class ApprovedBookQuestionBankTest {
 
     @Test fun invalidDraftIsRejected() {
         assertTrue(upsertApprovedBookQuestion(emptyList(), first.copy(sourcePage = 0)).isEmpty())
-        assertTrue(upsertApprovedBookQuestion(emptyList(), first.copy(answer = "خورشید")).isEmpty())
+        assertTrue(upsertApprovedBookQuestion(emptyList(), first.copy(answer = "خاک")).isEmpty())
     }
 
     @Test fun removalUsesNormalizedPrompt() {
