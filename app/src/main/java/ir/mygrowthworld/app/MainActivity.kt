@@ -1773,7 +1773,7 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
             }
         }
         if (ocrText.isNotBlank()) {
-            val drafts = createClozeDrafts(ocrText)
+            val drafts = createTextbookQuestionDrafts(ocrText, pageIndex + 1)
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("متن استخراج‌شده — صفحه " + (pageIndex + 1), fontWeight = FontWeight.Bold)
@@ -1847,8 +1847,8 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                         Text("از این صفحه جمله کافی برای ساخت تمرین جای‌خالی پیدا نشد. متن را می‌توان دستی بررسی کرد.", fontSize = 11.sp, color = Color.Gray)
                     } else {
                         drafts.forEachIndexed { index, draft ->
-                            Text((index + 1).toString() + ". " + draft.first, fontSize = 12.sp)
-                            Text("پاسخ پیشنهادی: " + draft.second, fontSize = 11.sp, color = Forest)
+                            Text((index + 1).toString() + ". " + draft.prompt, fontSize = 12.sp)
+                            Text("پاسخ پیشنهادی: " + draft.answer + " — منبع: صفحه " + draft.sourcePage, fontSize = 11.sp, color = Forest)
                         }
                     }
                     Text("این تمرین‌ها قاعده‌محور ساخته شده‌اند و قبل از استفاده آموزشی باید توسط والد بررسی شوند؛ OCR ممکن است اشتباه داشته باشد.", fontSize = 10.sp, color = Color.Gray)
@@ -1866,21 +1866,6 @@ internal fun normalizeOcrEditableText(value: String, maxChars: Int = 20000): Str
 private fun ocrTextFile(pdfFile: File, pageNumber: Int): File =
     File(pdfFile.parentFile, pdfFile.nameWithoutExtension + "_ocr/page-" + pageNumber.toString().padStart(4, '0') + ".txt")
 
-private fun createClozeDrafts(text: String): List<Pair<String, String>> {
-    val stopWords = setOf("برای", "است", "هست", "شود", "شده", "این", "آن", "های", "هایی", "کرد", "کنند", "دارد", "دارند", "بود", "باشند", "می", "از", "به", "در", "با", "که", "را", "و", "یا", "اگر", "اما", "هم", "یک", "روی", "پس")
-    return text.split(Regex("[.!؟\\n]+"))
-        .map { it.trim().replace(Regex("\\s+"), " ") }
-        .filter { it.length in 40..260 }
-        .mapNotNull { sentence ->
-            val answer = Regex("[\\u0600-\\u06FF]{3,}").findAll(sentence)
-                .map { it.value.trim('،', '؛', ':', '(', ')', '[', ']') }
-                .filter { it.length in 4..12 && it !in stopWords }
-                .maxByOrNull { it.length } ?: return@mapNotNull null
-            sentence.replaceFirst(answer, "…………") to answer
-        }
-        .distinctBy { it.first }
-        .take(3)
-}
 
 
 @Composable
