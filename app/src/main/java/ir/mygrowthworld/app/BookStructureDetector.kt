@@ -7,7 +7,7 @@ package ir.mygrowthworld.app
  */
 internal fun detectBookSections(pages: List<OcrPageText>): List<BookSection> {
     val heading = Regex(
-        "^(فصل|درس|بخش|گفتار|فعالیت)\\s*([۰-۹0-9]{0,2})\\s*[:：.٫\\-]?\\s*(.{0,48})$"
+        "^(فصل|درس|بخش|گفتار|فعالیت)\\s*([۰-۹0-9]{0,2})\\s*[:：.٫\\-ـ]?\\s*(.{0,48})$"
     )
     val candidates = pages.sortedBy { it.pageNumber }.mapNotNull { page ->
         if (page.pageNumber < 1) return@mapNotNull null
@@ -18,7 +18,7 @@ internal fun detectBookSections(pages: List<OcrPageText>): List<BookSection> {
                 val match = heading.matchEntire(line) ?: return@firstNotNullOfOrNull null
                 val kind = match.groupValues[1]
                 val number = match.groupValues[2].trim()
-                val remainder = match.groupValues[3].trim().trim(':', '：', '-', '.')
+                val remainder = match.groupValues[3].trim().trim(':', '：', '-', '.', 'ـ')
                 when {
                     remainder.isNotBlank() -> "$kind ${if (number.isNotBlank()) number + " " else ""}$remainder"
                     number.isNotBlank() -> "$kind $number"
