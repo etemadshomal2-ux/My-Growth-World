@@ -127,15 +127,28 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish GitHub Release and encrypted signing-key backup
+      - name: Publish or update GitHub Release and encrypted signing-key backup
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" \
-            app/build/outputs/apk/release/app-release.apk \
-            app/build/outputs/bundle/release/app-release.aab \
-            "$MY_GROWTH_WORLD_KEYSTORE_BACKUP" \
-            --verify-tag \
-            --title "My Growth World ${MY_GROWTH_WORLD_VERSION_NAME}" \
-            --notes "Signed Android release ${MY_GROWTH_WORLD_VERSION_NAME}. APK and Android App Bundle passed signature verification; unit tests and Android lint completed. The signing-key backup is encrypted."
+          RELEASE_NOTES="Signed Android release ${MY_GROWTH_WORLD_VERSION_NAME}. APK and Android App Bundle passed signature verification; unit tests and Android lint completed. The signing-key backup is encrypted."
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" \
+              app/build/outputs/apk/release/app-release.apk \
+              app/build/outputs/bundle/release/app-release.aab \
+              "$MY_GROWTH_WORLD_KEYSTORE_BACKUP" \
+              --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "My Growth World ${MY_GROWTH_WORLD_VERSION_NAME}" \
+              --notes "$RELEASE_NOTES"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              app/build/outputs/apk/release/app-release.apk \
+              app/build/outputs/bundle/release/app-release.aab \
+              "$MY_GROWTH_WORLD_KEYSTORE_BACKUP" \
+              --verify-tag \
+              --title "My Growth World ${MY_GROWTH_WORLD_VERSION_NAME}" \
+              --notes "$RELEASE_NOTES"
+          fi
