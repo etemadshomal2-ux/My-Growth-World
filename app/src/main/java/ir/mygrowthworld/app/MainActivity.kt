@@ -1919,7 +1919,32 @@ private fun PdfReaderPage(context: Context, file: File, title: String, speech: P
                         ApprovedBookPracticePanel(
                             questions = approvedQuestions,
                             speech = speech,
-                            bookTitle = title
+                            bookTitle = title,
+                            onSessionCompleted = { session ->
+                                scope.launch {
+                                    context.dataStore.edit { preferences ->
+                                        preferences[PRACTICE_COUNT] = addDailyCountSafely(preferences[PRACTICE_COUNT] ?: 0, session.totalQuestions)
+                                        preferences[CORRECT_COUNT] = addDailyCountSafely(preferences[CORRECT_COUNT] ?: 0, session.correctAnswers)
+                                        val dateKey = java.time.LocalDate.now().toString()
+                                        val dailyAttemptsKey = intPreferencesKey(dailyPracticeAttemptsPreferenceName(dateKey))
+                                        val dailyCorrectKey = intPreferencesKey(dailyPracticeCorrectPreferenceName(dateKey))
+                                        preferences[dailyAttemptsKey] = addDailyCountSafely(preferences[dailyAttemptsKey] ?: 0, session.totalQuestions)
+                                        preferences[dailyCorrectKey] = addDailyCountSafely(preferences[dailyCorrectKey] ?: 0, session.correctAnswers)
+                                        val currentMistakes = parseMistakeRecords(preferences[MISTAKE_RECORDS] ?: "")
+                                        val outcomes = session.results.map { result ->
+                                            QuestionOutcome(result.question.prompt.take(500), result.isCorrect)
+                                        }
+                                        preferences[MISTAKE_RECORDS] = serializeMistakeRecords(
+                                            applyQuestionOutcomes(
+                                                currentMistakes,
+                                                title.take(80).ifBlank { "تمرین کتاب" },
+                                                outcomes,
+                                                System.currentTimeMillis()
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                         )
                     }
                 }
