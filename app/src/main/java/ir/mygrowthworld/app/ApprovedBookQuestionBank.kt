@@ -66,5 +66,5 @@ internal fun serializeApprovedBookQuestions(items: List<ApprovedBookQuestion>): 
             val fields = listOf(item.sourceSentence, item.prompt, item.answer).map {
                 Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray(Charsets.UTF_8))
             }
-            listOf(item.sourcePage.toString()) + fields
-        }.replace("]", "")
+            (listOf(item.sourcePage.toString()) + fields).joinToString("|")
+        }
