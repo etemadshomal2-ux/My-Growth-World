@@ -134,21 +134,43 @@ jobs:
         run: |
           set -euo pipefail
           RELEASE_NOTES="Signed Android release ${MY_GROWTH_WORLD_VERSION_NAME}. APK and Android App Bundle passed signature verification; unit tests and Android lint completed. The signing-key backup is encrypted."
+          APK_PATH=app/build/outputs/apk/release/app-release.apk
+          AAB_PATH=app/build/outputs/bundle/release/app-release.aab
+          BACKUP_PATH="$MY_GROWTH_WORLD_KEYSTORE_BACKUP"
+          echo "::notice::Publishing release assets for ${GITHUB_REF_NAME}"
+          test -s "$APK_PATH" || { echo "::error::Signed APK is missing: ${APK_PATH}"; exit 1; }
+          test -s "$AAB_PATH" || { echo "::error::Signed AAB is missing: ${AAB_PATH}"; exit 1; }
+          test -s "$BACKUP_PATH" || { echo "::error::Signing-key backup is missing: ${BACKUP_PATH}"; exit 1; }
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" \
-              app/build/outputs/apk/release/app-release.apk \
-              app/build/outputs/bundle/release/app-release.aab \
-              "$MY_GROWTH_WORLD_KEYSTORE_BACKUP" \
-              --clobber
+            upload_ok="false"
+            for attempt in 1 2 3; do
+              echo "Uploading release assets (attempt ${attempt}/3)"
+              if gh release upload "$GITHUB_REF_NAME" \
+                "$APK_PATH" \
+                "$AAB_PATH" \
+                "$BACKUP_PATH" \
+                --clobber; then
+                upload_ok="true"
+                break
+              fi
+              echo "::warning::Release asset upload failed on attempt ${attempt}"
+              if [[ "$attempt" != 3 ]]; then sleep 15; fi
+            done
+            if [[ "$upload_ok" != "true" ]]; then
+              echo "::error::Release asset upload failed after 3 attempts; check gh output above."
+              exit 1
+            fi
             gh release edit "$GITHUB_REF_NAME" \
               --title "My Growth World ${MY_GROWTH_WORLD_VERSION_NAME}" \
               --notes "$RELEASE_NOTES"
           else
             gh release create "$GITHUB_REF_NAME" \
-              app/build/outputs/apk/release/app-release.apk \
-              app/build/outputs/bundle/release/app-release.aab \
-              "$MY_GROWTH_WORLD_KEYSTORE_BACKUP" \
+              "$APK_PATH" \
+              "$AAB_PATH" \
+              "$BACKUP_PATH" \
               --verify-tag \
               --title "My Growth World ${MY_GROWTH_WORLD_VERSION_NAME}" \
               --notes "$RELEASE_NOTES"
           fi
+          echo "Release assets now attached to ${GITHUB_REF_NAME}:"
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | "- \(.name) (\(.size) bytes)"'
