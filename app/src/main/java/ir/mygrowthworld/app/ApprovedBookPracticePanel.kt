@@ -131,7 +131,7 @@ internal fun ApprovedBookPracticePanel(
                 Text("آفرین، تمرین تمام شد! 🌟", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF303A38))
                 Text("${session.correctAnswers} پاسخ درست از ${session.totalQuestions}", fontSize = 15.sp, color = Color(0xFF688B78))
                 Text("درصد پاسخ درست: ${session.accuracyPercent}٪", fontSize = 13.sp, color = Color(0xFF303A38))
-                Text("این نتیجه در این مرحله فقط روی صفحه نمایش داده می‌شود و هنوز در گزارش والدین ذخیره نمی‌شود.", fontSize = 10.sp, color = Color.Gray)
+                Text("نتیجه این جلسه در آمار تمرین و دفتر مرور ذخیره شد و در گزارش والدین نمایش داده می‌شود.", fontSize = 10.sp, color = Color.Gray)
                 OutlinedButton(
                     onClick = {
                         questionIndex = 0
